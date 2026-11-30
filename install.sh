@@ -248,6 +248,8 @@ set_env() { # set_env KEY VALUE  (replaces or appends; empty values leave existi
   grep -v "^$1=" "$ENV_FILE" > "$ENV_FILE.tmp" || true
   printf '%s="%s"\n' "$1" "$2" >> "$ENV_FILE.tmp"
   mv "$ENV_FILE.tmp" "$ENV_FILE"
+  chown root:"$APP_USER" "$ENV_FILE"
+  chmod 0640 "$ENV_FILE"
 }
 if [ ! -f "$ENV_FILE" ]; then
   cp "$APP_DIR/.env.example" "$ENV_FILE"
@@ -366,24 +368,8 @@ if [ "$WITH_NGINX" -eq 1 ]; then
   step "Configuring nginx"
   SERVER_NAME="${DOMAIN:-_}"
   [ -n "$DOMAIN" ] && SERVER_NAME="$DOMAIN www.$DOMAIN"
-  # Other vhosts (e.g. CloudPanel's own) that claim the same domain or the default site would
-  # shadow ours or fail on duplicate listeners, so they are moved aside (backed up, never deleted).
-  if [ -n "$DOMAIN" ]; then
-    BACKUP_DIR="/root/nginx-vhost-backup-$(date +%Y%m%d%H%M%S)"
-    for dir in /etc/nginx/sites-enabled /etc/nginx/conf.d; do
-      [ -d "$dir" ] || continue
-      for f in "$dir"/*; do
-        [ -e "$f" ] || [ -L "$f" ] || continue
-        [ "$(basename "$f")" = "$APP_NAME" ] && continue
-        if grep -qE "^[[:space:]]*server_name[^;]*[[:space:]](www\.)?${DOMAIN//./\\.}[[:space:];]" "$f" 2>/dev/null; then
-          install -d -m 0700 "$BACKUP_DIR"
-          mv "$f" "$BACKUP_DIR/"
-          warn "Moved conflicting nginx vhost $f to $BACKUP_DIR (restore it to undo)."
-        fi
-      done
-    done
-  fi
-  cat > "/etc/nginx/sites-available/$APP_NAME" <<EOF
+  write_nginx_vhost() {
+    cat > "/etc/nginx/sites-available/$APP_NAME" <<EOF
 server {
     listen 80;
     listen [::]:80;
@@ -401,6 +387,25 @@ server {
     }
 }
 EOF
+  }
+  # Other vhosts (e.g. CloudPanel's own) that claim the same domain or the default site would
+  # shadow ours or fail on duplicate listeners, so they are moved aside (backed up, never deleted).
+  if [ -n "$DOMAIN" ]; then
+    BACKUP_DIR="/root/nginx-vhost-backup-$(date +%Y%m%d%H%M%S)"
+    for dir in /etc/nginx/sites-enabled /etc/nginx/conf.d; do
+      [ -d "$dir" ] || continue
+      for f in "$dir"/*; do
+        [ -e "$f" ] || [ -L "$f" ] || continue
+        [ "$(basename "$f")" = "$APP_NAME" ] && continue
+        if grep -qE "^[[:space:]]*server_name[^;]*[[:space:]](www\.)?${DOMAIN//./\\.}[[:space:];]" "$f" 2>/dev/null; then
+          install -d -m 0700 "$BACKUP_DIR"
+          mv "$f" "$BACKUP_DIR/"
+          warn "Moved conflicting nginx vhost $f to $BACKUP_DIR (restore it to undo)."
+        fi
+      done
+    done
+  fi
+  write_nginx_vhost
   ln -sf "/etc/nginx/sites-available/$APP_NAME" "/etc/nginx/sites-enabled/$APP_NAME"
   [ -n "$DOMAIN" ] && rm -f /etc/nginx/sites-enabled/default
   nginx -t >/dev/null 2>&1 || { nginx -t; die "nginx configuration test failed."; }
@@ -423,6 +428,9 @@ if [ "$WITH_SSL" -eq 1 ]; then
     HTTPS_OK=1; ok "HTTPS enabled for $DOMAIN (renews automatically)"
   else
     warn "Could not get a certificate. Make sure $DOMAIN points at this server's IP and port 80 is open, then run: sudo certbot --nginx -d $DOMAIN  (log: /tmp/certbot-install.log)"
+    write_nginx_vhost
+    nginx -t >/dev/null 2>&1 || { nginx -t; die "Could not restore the HTTP nginx configuration after the certificate attempt."; }
+    systemctl reload nginx 2>/dev/null || systemctl restart nginx
     set_env SITE_URL "http://$DOMAIN"; systemctl restart "$SERVICE"; SITE_URL="http://$DOMAIN"
   fi
 fi
@@ -443,9 +451,10 @@ check() { # check "label" command...
   if "$@" >/dev/null 2>&1; then ok "$label"; else printf '  %s✖%s %s\n' "$R" "$N" "$label"; FAILS=$((FAILS + 1)); fi
 }
 http_code() { curl -s -o /dev/null -w '%{http_code}' --max-time 15 "$@" 2>/dev/null || echo 000; }
-expect() { # expect "label" url [grep-pattern]
+expect() { # expect "label" url [grep-pattern] [curl-options...]
   local label=$1 url=$2 pat=${3:-} body
-  body="$(curl -fsS --max-time 15 "$url" 2>/dev/null)" || { printf '  %s✖%s %s (%s)\n' "$R" "$N" "$label" "$url"; FAILS=$((FAILS + 1)); return; }
+  shift 3 2>/dev/null || shift $#
+  body="$(curl -fsS --max-time 15 "$@" "$url" 2>/dev/null)" || { printf '  %s✖%s %s (%s)\n' "$R" "$N" "$label" "$url"; FAILS=$((FAILS + 1)); return; }
   if [ -n "$pat" ] && ! grep -qE "$pat" <<<"$body"; then printf '  %s✖%s %s (unexpected content)\n' "$R" "$N" "$label"; FAILS=$((FAILS + 1)); return; fi
   ok "$label"
 }
@@ -457,7 +466,7 @@ check "Runs as the unprivileged user" bash -c "[ \"\$(ps -o user= -p \$(systemct
 LOCAL="http://127.0.0.1:$PORT"
 expect "Health check (/healthz)" "$LOCAL/healthz" '"ok"'
 expect "Home page" "$LOCAL/" 'Budget Bath'
-expect "Booking page (/book/)" "$LOCAL/book/" 'name="phone"'
+expect "Booking page (/book/)" "$LOCAL/book/" 'data-booking="book"'
 expect "Booking availability API" "$LOCAL/api/book/config" '"enabled"'
 expect "Services page" "$LOCAL/services/" '<h1'
 expect "sitemap.xml" "$LOCAL/sitemap.xml" '<urlset'
@@ -483,7 +492,7 @@ check "Settings file is private" bash -c "[ \"\$(stat -c %a $ENV_FILE | cut -c3)
 if [ "$WITH_NGINX" -eq 1 ]; then
   check "nginx configuration is valid" nginx -t
   check "nginx is running" systemctl is-active --quiet nginx
-  expect "Reachable through nginx on port 80" "http://127.0.0.1/" 'Budget Bath'
+  expect "Reachable through nginx on port 80" "http://127.0.0.1/" 'Budget Bath' -H "Host: ${DOMAIN:-$SERVER_NAME}"
   if [ "$WITH_FIREWALL" -eq 1 ] && [ -n "$(command -v ss)" ]; then
     check "App port $PORT is closed to the internet" bash -c "ss -tln | awk '{print \$4}' | grep -qE '^127\.0\.0\.1:$PORT\$'"
   fi
