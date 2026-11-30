@@ -8,7 +8,7 @@ Copy the project to the server, then run as root:
 sudo ./install.sh
 ```
 
-It asks for your domain, admin email, notification email, business phone and Resend key (all optional), then installs Node 24, nginx and a free HTTPS certificate, creates a locked-down `budgetbath` service user, builds the site, runs it under systemd (starts on boot, restarts on crash), turns on the firewall and finishes with about 30 automated checks (service, health, every public and portal page, booking API, sitemap/robots/llms, home page assets, file permissions, nginx, HTTPS). It exits non-zero if any check fails.
+It uses explicit options or the repository's documented `install.sh` defaults for the domain, admin email, notification email, business phone and Resend key (all optional), then installs Node 26 LTS, nginx and a free HTTPS certificate, creates a locked-down `budgetbath` service user, builds the site, runs it under systemd (starts on boot, restarts on crash), turns on the firewall and finishes with about 30 automated checks (service, health, every public and portal page, booking API, sitemap/robots/llms, home page assets, file permissions, nginx, HTTPS). It exits non-zero if any check fails.
 
 The installer also creates the admin and developer accounts with random temporary passwords, prints them in the summary and saves them to `/root/budgetbath-credentials.txt` (mode 600). Both users must set a new password at first sign-in. Re-running the installer never overwrites existing accounts.
 
@@ -18,7 +18,7 @@ Paths: code `/opt/budgetbath`, data (database, uploads) `/var/lib/budgetbath`, s
 
 ## Manual setup
 
-Requires Node 24+ (uses built-in `node:sqlite`). No database server needed.
+Requires Node 26 LTS+ (uses built-in `node:sqlite`). No database server needed.
 
 ```
 npm ci
@@ -27,7 +27,7 @@ npm start       # builds, loads .env, serves on PORT (default 3000)
 npm test
 ```
 
-`npm ci` is required for manual and automated setup so the checked-in lockfile is authoritative. `npm start` refuses startup when core settings are malformed and marks optional integrations as disabled/degraded when their required configuration is incomplete. Keep credentials only in the service environment or `.env`, never in source control.
+`npm ci` is required for manual and automated setup so the checked-in lockfile is authoritative. `npm start` builds the site, starts a supervisor, and continuously checks `/healthz`. The supervisor restarts the Node child after consecutive failed checks or an unexpected exit; on production installs, systemd also restarts the supervisor if it fails. Startup refuses malformed core settings and marks optional integrations as disabled/degraded when their required configuration is incomplete. Keep credentials only in the service environment or `.env`, never in source control.
 
 ## Environment (.env, never commit)
 - `RESEND_API_KEY` – Resend API key
@@ -38,13 +38,16 @@ npm test
 - `DATA_DIR` – SQLite DB, uploads and lead log (default `./data`); back this up
 - `TRUST_PROXY=1` only when the application is unreachable except through the configured reverse proxy; direct client access can spoof forwarding headers
 - `REPLY_DOMAIN`, `RESEND_WEBHOOK_SECRET` – email replies (see below)
+- `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` – authenticated browser notifications. The installer creates a key pair automatically; for manual installs run `npm run push:keys`. Keep the private key secret and use a `mailto:` business address for the subject.
 
 `.env.example` is the authoritative variable list and includes optional Stripe, AI, location-retention, backup and integration settings. Without a Resend key, sending remains explicitly disabled rather than reporting delivery success.
 
 ## Health, logs, backup and recovery
 
-- Health: `GET /healthz` returns 200 when the Node process and database can answer requests. Monitor that endpoint plus disk space, service restarts and the configured email/Calendar/Zoho capability states.
-- Logs: use `journalctl -u budgetbath` (or your process manager's equivalent). Set `LOG_REQUESTS=1` for request summaries; do not enable it as a substitute for provider delivery or error monitoring.
+- Health: `GET /healthz` returns 200 only when the Node process and SQLite database can answer requests. The bundled supervisor checks it every five seconds and restarts the server after three consecutive failures (`HEALTH_CHECK_INTERVAL_MS` and `HEALTH_FAILURE_LIMIT` are configurable).
+- Operations log: every startup, shutdown, failed health check, restart, application error, customer signup, contact, request, message and booking activity is written to `DATA_DIR/operations.log` as JSON lines. The file rotates to `operations.log.1` at 10 MB. Use `journalctl -u budgetbath` for inherited process output and `LOG_REQUESTS=1` only for additional HTTP request summaries.
+- Alerts: server and health failures are emailed to `NOTIFY_EMAIL`; repeated copies of the same fault are rate-limited by `ADMIN_ALERT_COOLDOWN_MS` while every occurrence remains in the operations log. New customer signups send an immediate admin email. Leads, project submissions, customer messages and bookings retain their existing admin notification emails.
+- Browser notifications: signed-in customers and admins can opt in from a responsive notification card. Web Push is delivered through the service worker while the browser is closed or in the background, and notifications open the matching request. iPhone/iPad users must first add the HTTPS site to the Home Screen. Push is a best-effort additional channel; email and in-account updates remain authoritative.
 - Backup while the app is running with:
 
 ```

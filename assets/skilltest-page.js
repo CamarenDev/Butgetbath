@@ -3,7 +3,8 @@
   const root = document.querySelector('[data-skill-test]');
   if (!root) return;
   const token = new URLSearchParams(location.search).get('token') || '';
-  const lang = localStorage.getItem('bbs-lang') === 'es' ? 'es' : 'en';
+  let lang = 'en';
+  try { lang = localStorage.getItem('bbs-lang') === 'es' ? 'es' : 'en'; } catch { /* storage is optional */ }
   const T = lang === 'es'
     ? { badLink: 'Este enlace no es válido. Use el enlace del correo de confirmación.', hello: 'Hola', pick: 'Elija la prueba de su oficio. Son 15 preguntas de opción múltiple, unos 30 minutos, y un solo intento por oficio.', start: 'Comenzar', resume: 'Continuar', done: 'Completada', time: 'Tiempo restante', submit: 'Enviar respuestas', unanswered: 'Sin responder', confirm: 'Hay preguntas sin responder. ¿Enviar de todos modos?', thanks: 'Gracias. Recibimos sus respuestas. Nuestro equipo las revisará junto con su solicitud.', next: 'Hacer otra prueba', home: 'Volver al inicio', err: 'Algo salió mal. Intente de nuevo.', q: 'Pregunta' }
     : { badLink: 'This test link is not valid. Use the link from your confirmation email.', hello: 'Hi', pick: 'Choose the test for your trade. It is 15 multiple-choice questions, about 30 minutes, and one attempt per trade.', start: 'Start', resume: 'Resume', done: 'Completed', time: 'Time left', submit: 'Submit answers', unanswered: 'Unanswered', confirm: 'Some questions are unanswered. Submit anyway?', thanks: 'Thank you. We received your answers. Our team will review them with your application.', next: 'Take another test', home: 'Back to home', err: 'Something went wrong. Please try again.', q: 'Question' };

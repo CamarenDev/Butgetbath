@@ -30,6 +30,7 @@
   const params = new URLSearchParams(location.search);
   const state = { cfg: null, kind: '', days: [], page: 0, date: '', slots: [], slot: null, done: null, booking: null, mode: manage ? 'view' : 'book', busy: false, loading: true, loadingDays: false, loadingSlots: false, error: '', retry: null, retryLabel: '', draft: {} };
   const PAGE = 14;
+  let daysRequest = 0, slotsRequest = 0;
   const token = params.get('token') || '';
   const dayLabel = d => { const x = new Date(`${d}T12:00:00`); return [x.toLocaleDateString('en-US', { weekday: 'short' }), x.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })]; };
   const longDay = d => new Date(`${d}T12:00:00`).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
@@ -41,9 +42,12 @@
   };
 
   async function refreshDays(reset = true) {
+    const request = ++daysRequest, kind = state.kind;
     state.loadingDays = true; clearError(); draw();
     try {
-      state.days = (await api(`/api/book/days?kind=${encodeURIComponent(state.kind)}`)).days;
+      const days = (await api(`/api/book/days?kind=${encodeURIComponent(kind)}`)).days;
+      if (request !== daysRequest || kind !== state.kind) return;
+      state.days = days;
       state.page = 0;
       if (reset) { state.date = ''; state.slots = []; state.slot = null; }
     } catch (error) {
@@ -52,14 +56,20 @@
   }
   async function refreshSlots() {
     if (!state.date) return;
+    const request = ++slotsRequest, kind = state.kind, date = state.date;
     state.loadingSlots = true; clearError(); draw();
-    try { state.slots = (await api(`/api/book/slots?kind=${encodeURIComponent(state.kind)}&date=${encodeURIComponent(state.date)}`)).slots; }
+    try {
+      const slots = (await api(`/api/book/slots?kind=${encodeURIComponent(kind)}&date=${encodeURIComponent(date)}`)).slots;
+      if (request !== slotsRequest || kind !== state.kind || date !== state.date) return;
+      state.slots = slots;
+    }
     catch (error) { state.slots = []; fail(error, refreshSlots, 'Reload available times'); }
     finally { state.loadingSlots = false; draw(); }
   }
   async function pickKind(kind) {
     if (state.busy) return;
     state.kind = kind;
+    slotsRequest++;
     await refreshDays();
     scrollTo('day');
   }

@@ -106,6 +106,10 @@ test('estimator: permissions, takeoff, customer signing, documents and Stripe pa
     await call('admin', 'POST', `/api/admin/employees/${hired.data.id}`, { canEstimate: true });
     assert.equal((await call('hank', 'GET', '/api/estimator/me')).data.role, 'employee');
     assert.ok((await call('hank', 'GET', '/api/estimator/bootstrap')).data.catalog.length > 40);
+    const generalMeta = (await call('hank', 'GET', '/api/estimator/general')).data;
+    assert.ok(generalMeta.assemblies.some(x => x.code === 'floor-lvp'));
+    const conversion = await call('hank', 'POST', '/api/estimator/convert', { qty: 90, from: 'sf', to: 'sqyd', wastePct: 10, packSize: 12 });
+    assert.deepEqual(conversion.data, { quantity: 10, purchaseQuantity: 12, packs: 1 });
 
     // Takeoff builds a priced bathroom estimate
     const wizard = { tier: 'better', floorSf: 45, wallTileSf: 90, shower: 'walk_in', demo: true, floorTile: true, vanities: 1, toilet: true, fan: true, lighting: true, paint: true, permit: true, glass: true };
@@ -116,6 +120,14 @@ test('estimator: permissions, takeoff, customer signing, documents and Stripe pa
     assert.ok(est.lines.length > 20);
     assert.ok(est.totals.totalCents > 1000000 && est.totals.profitCents > 0);
     assert.ok(est.lines.some(l => l.name === 'Wall tile' && l.qty === 90));
+    const generalAdvice = await call('admin', 'POST', '/api/estimator/advice', { inputs: { jobType: 'general', assemblies: [{ code: 'floor-lvp', qty: 250 }], customItems: [{ section: 'Access', kind: 'equipment', name: 'Lift rental', qty: 2, unit: 'day', unitCost: 400 }] } });
+    assert.equal(generalAdvice.res.status, 200);
+    assert.ok(generalAdvice.data.totalCents > 0 && generalAdvice.data.lineCount >= 3);
+    const upload = await realFetch(`${base}/api/estimator/estimates/${id}/attachments`, { method: 'POST', headers: { Cookie: jar.admin, 'Content-Type': 'image/png', 'X-Filename': 'site.png', 'X-Caption': encodeURIComponent('Existing shower condition') }, body: Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(32)]) });
+    assert.equal(upload.status, 201);
+    const uploaded = await upload.json();
+    assert.equal((await realFetch(base + uploaded.attachment.url, { headers: { Cookie: jar.admin } })).status, 200);
+    assert.equal((await realFetch(base + uploaded.attachment.url)).status, 401);
 
     // Smart adaptation: old upper-floor home, poor condition, tile
     const smart = await call('admin', 'POST', '/api/estimator/advice', { inputs: { homeYear: 1955, level: 'upper', condition: 'poor', demo: true, flooring: 'tile', length: 8, width: 6, shower: 'walk_in' } });

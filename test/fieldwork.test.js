@@ -64,6 +64,12 @@ test('field reports: daily check-ins, photos and liability consent', async () =>
     const shown = await fetch(base + `/api/job-media/${photo.data.id}`, { headers: { Cookie: jar.hank } });
     assert.equal(shown.headers.get('content-type'), 'image/jpeg');
     assert.equal((await fetch(base + `/api/job-media/${photo.data.id}`)).status, 404);
+    const customer = (await call('admin', 'POST', '/api/admin/customers', { name: 'Pat Owner', email: 'pat@example.com', address: '1 Main' })).data;
+    await call('admin', 'POST', `/api/admin/jobs/${jobId}`, { customerId: customer.id });
+    await call('pat', 'POST', '/api/auth/register', { name: 'Pat Owner', email: 'pat@example.com', password: 'correct-horse-3', consent: true });
+    await call('pat', 'POST', '/api/auth/verify', { token: token('pat@example.com') });
+    await call('pat', 'POST', '/api/auth/login', { email: 'pat@example.com', password: 'correct-horse-3' });
+    assert.equal((await fetch(base + `/api/job-media/${photo.data.id}`, { headers: { Cookie: jar.pat } })).status, 200);
 
     // Liability: permission needs a video and a signature; a refusal is recorded and alerts the office
     const item = { type: 'existing_damage', description: 'Cracked vanity top', homeowner: 'Pat Owner', consented: true };
@@ -73,6 +79,8 @@ test('field reports: daily check-ins, photos and liability consent', async () =>
     const saved = await call('hank', 'POST', `${url}/liability`, { ...item, videoId: video, signature: `data:image/png;base64,${PNG.toString('base64')}` });
     assert.equal(saved.res.status, 201);
     assert.ok(saved.data.liabilities[0].signatureUrl && saved.data.liabilities[0].videoUrl);
+    assert.equal((await fetch(base + saved.data.liabilities[0].videoUrl, { headers: { Cookie: jar.pat } })).status, 404);
+    assert.equal((await fetch(base + saved.data.liabilities[0].signatureUrl, { headers: { Cookie: jar.pat } })).status, 404);
     assert.equal((await call('hank', 'POST', `${url}/liability`, { ...item, consented: false, videoId: video })).res.status, 400);
     const refused = await call('hank', 'POST', `${url}/liability`, { ...item, consented: false });
     assert.equal(refused.res.status, 201);

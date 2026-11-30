@@ -79,3 +79,29 @@ td[data-heat="4"] { background: rgba(124, 92, 255, 0.8); color: #fff; }
 .toast-container{max-width:min(28rem,calc(100vw - 1rem));z-index:1200}
 .toast-container .alert{overflow-wrap:anywhere}
 .toast-container .btn{min-height:2.25rem}
+.push-card {
+  position: fixed;
+  z-index: 1090;
+  right: 1rem;
+  bottom: 1rem;
+  width: min(390px, calc(100vw - 2rem));
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: .85rem;
+  align-items: start;
+  padding: 1rem;
+  color: #14213d;
+  background: rgba(255, 255, 255, .98);
+  border: 1px solid rgba(10, 31, 68, .13);
+  border-radius: 1rem;
+  box-shadow: 0 1.25rem 3.5rem rgba(10, 31, 68, .2);
+}
+.push-card .notification-bell { display: grid; width: 2.65rem; height: 2.65rem; place-items: center; color: #fff; background: #0a1f44; border-radius: .8rem; }
+.push-card-title { display: block; margin-bottom: .2rem; }
+.push-card-copy { margin: 0 0 .7rem; color: #58657a; font-size: .875rem; line-height: 1.4; }
+.push-card-close { width: 1.75rem; height: 1.75rem; padding: 0; color: #617086; background: transparent; border: 0; border-radius: 50%; font-size: 1.35rem; line-height: 1; }
+@media (max-width: 575.98px) { .push-card { right: .65rem; bottom: .65rem; width: calc(100vw - 1.3rem); padding: .9rem; } }
+.vital-row{display:grid;grid-template-columns:5rem 1fr;gap:.1rem 1rem;align-items:center;padding:.65rem 0;border-bottom:1px solid #e2e8f0}.vital-row:last-child{border-bottom:0}.vital-name{font-weight:800;color:#0a1f44}.vital-row strong{font-size:1.1rem}.vital-row small{grid-column:2;color:#64748b}.vital-row.is-good strong{color:#15803d}.vital-row:not(.is-good) strong{color:#b45309}
+.workflow-command-head{display:flex;align-items:center;gap:2rem;margin-bottom:1rem}.workflow-command-head .progress{height:.8rem}.workflow-stage-list{display:grid;gap:.75rem}.workflow-stage-row{display:grid;grid-template-columns:minmax(10rem,1fr) 10rem minmax(12rem,2fr) auto;gap:.65rem;align-items:end;padding:.65rem;border:1px solid #e2e8f0;border-radius:.75rem;background:#f8fafc}.workflow-stage-row .mb-3{margin:0!important}
+@media(max-width:767.98px){.workflow-command-head{align-items:stretch;flex-direction:column;gap:.6rem}.workflow-stage-row{grid-template-columns:1fr}.workflow-stage-row .btn{width:100%}}
+.project-progress{width:100%;height:.75rem;border:0;border-radius:999px;background:#e2e8f0;accent-color:#7c5cff}

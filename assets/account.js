@@ -73,7 +73,7 @@
       const data = {};
       for (const input of form.elements) if (input.name) data[input.name] = input.type === 'checkbox' ? input.checked : input.value;
       if (page === 'reset') data.token = params.get('token') || '';
-      if (/register|forgot/.test(form.dataset.api || '') && localStorage.getItem('bbs-lang') === 'es') data.lang = 'es';
+      try { if (/register|forgot/.test(form.dataset.api || '') && localStorage.getItem('bbs-lang') === 'es') data.lang = 'es'; } catch { /* storage is optional */ }
       button.disabled = true;
       show(status, 'secondary', 'Please wait...');
       try {
@@ -117,6 +117,7 @@
     const { requests } = await api('/api/requests');
     const upcoming = (await api('/api/appointments').catch(() => ({ appointments: [] }))).appointments.filter(a => a.status === 'scheduled');
     const booked = (await api('/api/account/bookings').catch(() => ({ bookings: [] }))).bookings;
+    const projects = (await api('/api/account/projects').catch(() => ({ projects: [] }))).projects;
     const active = requests.filter(r => ['submitted', 'in_progress', 'awaiting_customer'].includes(r.status));
     const waiting = requests.filter(r => r.unread || r.status === 'awaiting_customer');
     let query = '', filter = 'all';
@@ -155,6 +156,14 @@
         el('div', {}, el('h2', { class: 'h3 mb-0', text: `Hi, ${user.name.split(' ')[0]}` }), el('span', { class: 'text-muted', text: user.email })),
         el('div', { class: 'd-flex flex-wrap gap-2' }, user.verified ? el('a', { class: 'btn btn-brass', href: '/account/new/', text: 'New request' }) : '', user.admin ? el('a', { class: 'btn btn-outline-dark', href: '/account/admin/', text: 'Staff queue' }) : '', el('button', { class: 'btn btn-outline-dark', type: 'button', 'data-logout': '', text: 'Sign out' }))),
       user.verified ? '' : el('div', { class: 'alert alert-warning d-flex flex-wrap justify-content-between align-items-center gap-2' }, el('span', { text: 'Please confirm your email to send project requests. Check your inbox for our message.' }), el('button', { class: 'btn btn-sm btn-dark', type: 'button', 'data-resend': '', text: 'Resend email' })),
+      projects.length ? el('section', { class: 'customer-projects mb-4' }, el('div', { class: 'section-title-row' }, el('h2', { class: 'h4 mb-0', text: 'Your active projects' }), el('span', { class: 'text-muted small', text: 'One place for every update' })),
+        ...projects.map(project => el('article', { class: 'customer-project-card' },
+          el('div', { class: 'project-progress-head' }, el('div', {}, el('strong', { text: project.job.title }), el('div', { class: 'small text-muted', text: `${project.current?.title || 'Project ready'} · ${project.job.status}` })), el('b', { class: 'project-percent', text: `${project.percent}%` })),
+          el('progress', { class: 'project-progress', value: String(project.percent), max: '100', 'aria-label': `${project.job.title} progress` }),
+          el('div', { class: 'project-stage-row' }, ...project.milestones.map(stage => el('span', { class: `project-stage stage-${stage.status}`, title: stage.title }, stage.status === 'complete' ? '\u2713' : ''))),
+          el('div', { class: 'd-flex flex-wrap justify-content-between align-items-end gap-2 mt-3' },
+            el('div', { class: 'small text-muted', text: `${project.reports[0] ? `${project.reports[0].percent}% daily update by ${project.reports[0].by}` : 'Waiting for the first site update'} · ${project.financial.paidCents ? `${usd(project.financial.paidCents)} paid` : ''}` }),
+            el('a', { class: 'btn btn-sm btn-dark', href: `/account/project/?id=${project.job.id}`, text: 'Open project' }))))) : '',
       el('div', { class: 'row g-3 mb-4' }, stat('Active requests', active.length, 'a'), stat('Need your attention', waiting.length, waiting.length ? 'warn' : 'b'), stat('Upcoming visits', upcoming.length + booked.length, 'c'), stat('All requests', requests.length, 'b')),
       next ? el('div', { class: 'next-visit mb-4' }, el('div', {}, el('p', { class: 'eyebrow dark mb-1', text: 'Your next appointment' }), el('h2', { class: 'h5 mb-1', text: fullWhen(next) }), el('span', { class: 'text-muted small', text: `${next.kindLabel} \u00b7 ${next.durationMin} minutes${next.location ? ` \u00b7 ${next.location}` : ''}` })), el('div', { class: 'd-flex flex-wrap gap-2' }, el('a', { class: 'btn btn-sm btn-outline-dark', href: next.googleUrl, target: '_blank', rel: 'noopener noreferrer', text: 'Google Calendar' }), el('a', { class: 'btn btn-sm btn-outline-dark', href: next.icsPath, text: 'Apple / Outlook' }), el('a', { class: 'btn btn-sm btn-dark', href: `/account/request/?id=${next.requestId}`, text: 'View request' }))) : '',
       el('div', { class: 'mb-4' }, el('h2', { class: 'h5', text: 'Booked online' }),
@@ -583,6 +592,39 @@
     await render(await load());
   }
 
-  const run = { dashboard, new: newRequest, request: requestDetail, estimate: estimateDetail, admin }[page];
+  async function projectDetail() {
+    const user = await requireUser();
+    if (!user) return;
+    const id = Number(params.get('id'));
+    const box = document.getElementById('account-root');
+    const render = async () => {
+      const { project } = await api(`/api/projects/${id}`);
+      const phases = el('div', { class: 'project-timeline' }, ...project.milestones.map((stage, index) => el('div', { class: `project-timeline-item ${stage.status}` },
+        el('span', { class: 'timeline-node', text: stage.status === 'complete' ? '\u2713' : String(index + 1) }),
+        el('div', {}, el('strong', { text: stage.title }), el('span', { class: 'small text-muted d-block', text: stage.status === 'complete' ? `Complete${stage.completedAt ? ` ${date(stage.completedAt)}` : ''}` : stage.status === 'active' ? 'Current step' : stage.dueOn ? `Due ${date(stage.dueOn)}` : 'Upcoming' }), stage.note ? el('p', { class: 'small mb-0 mt-1', text: stage.note }) : ''))));
+      const latest = project.reports[0];
+      const materials = project.materials.length ? project.materials.map(item => el('div', { class: 'project-row' }, el('div', {}, el('strong', { text: item.item }), el('div', { class: 'small text-muted', text: [item.vendor, `${item.qty} ${item.unit}`, item.orderBy ? `Order by ${date(item.orderBy)}` : ''].filter(Boolean).join(' · ') })), el('span', { class: `badge text-bg-${item.status === 'delivered' ? 'success' : item.status === 'blocked' ? 'danger' : item.status === 'ordered' ? 'primary' : 'warning'}`, text: item.status }))) : [el('p', { class: 'text-muted mb-0', text: 'The office has not added material orders yet.' })];
+      const punch = project.punch.length ? project.punch.map(item => el('div', { class: 'project-row' }, el('div', {}, el('strong', { text: item.title }), el('div', { class: 'small text-muted', text: `${item.area || 'Project'}${item.assignedName ? ` · ${item.assignedName}` : ''}` })), el('span', { class: `badge text-bg-${item.status === 'resolved' ? 'success' : 'warning'}`, text: item.status }))) : [el('p', { class: 'text-muted mb-0', text: 'No punch-list items. A final walkthrough checklist will appear here.' })];
+      const closeoutReady = project.job.status === 'completed' && !project.punch.some(item => item.status !== 'resolved');
+      const closeout = project.closeout?.signedAt ? el('div', { class: 'alert alert-success', text: `Signed off by ${project.closeout.customerName} on ${date(project.closeout.signedAt)}.` }) : closeoutReady ? el('div', { class: 'card card-body p-3' }, el('h3', { class: 'h5', text: 'Final acceptance' }), el('p', { text: 'Sign after the walkthrough is complete and all agreed punch-list items are resolved.' }), (() => {
+        const name = field('Type your full name', { maxlength: 120 }), status = el('div', { class: 'mt-2', role: 'status' });
+        return el('div', {}, name.wrap, el('button', { class: 'btn btn-brass', type: 'button', text: 'Accept completed project', onclick: async () => {
+          try { await postJson(`/api/projects/${id}/closeout`, { name: name.input.value, agree: true }); await render(); } catch (error) { show(status, 'danger', error.message); }
+        } }), status);
+      })()) : el('div', { class: 'card card-body p-3' }, el('h3', { class: 'h5', text: 'Final acceptance' }), el('p', { class: 'text-muted mb-0', text: 'This will unlock after the crew finishes and the office resolves every final walkthrough item.' }));
+      box.className = '';
+      box.replaceChildren(el('p', {}, el('a', { href: '/account/', text: '\u2190 Back to my account' })),
+        el('div', { class: 'customer-project-hero' }, el('div', {}, el('span', { class: 'eyebrow dark', text: `Project #${id}` }), el('h2', { class: 'h3 mb-1', text: project.job.title }), el('p', { class: 'mb-0', text: project.current?.title || 'Project complete' })), el('strong', { class: 'project-percent big', text: `${project.percent}%` })),
+        latest ? el('div', { class: 'project-daily-update' }, el('span', { class: 'eyebrow dark', text: `Latest update · ${date(latest.date)}` }), el('h3', { class: 'h5', text: latest.summary }), el('p', { class: 'mb-1', text: latest.remaining ? `Next: ${latest.remaining}` : 'No remaining work reported.' }), latest.problems ? el('p', { class: 'text-danger mb-0', text: `Needs attention: ${latest.problems}` }) : '', el('small', { class: 'text-muted', text: `Posted by ${latest.by}` })) : '',
+        el('section', { class: 'card card-body p-4 mb-3' }, el('h3', { class: 'h5', text: 'Project timeline' }), phases),
+        project.media.length ? el('section', { class: 'card card-body p-4 mb-3' }, el('h3', { class: 'h5', text: 'Recent field photos' }), el('div', { class: 'project-media-grid' }, ...project.media.map(media => el('figure', {}, el('a', { href: media.url, target: '_blank', rel: 'noopener' }, el('img', { src: media.url, alt: media.caption || `${media.phase} field photo`, loading: 'lazy' })), media.caption ? el('figcaption', { text: media.caption }) : '')))) : '',
+        el('section', { class: 'card card-body p-4 mb-3' }, el('h3', { class: 'h5', text: 'Materials and deliveries' }), ...materials),
+        el('section', { class: 'card card-body p-4 mb-3' }, el('h3', { class: 'h5', text: 'Final walkthrough' }), ...punch),
+        closeout);
+    };
+    await render();
+  }
+
+  const run = { dashboard, new: newRequest, request: requestDetail, estimate: estimateDetail, admin, project: projectDetail }[page];
   if (run) run().catch(error => { const box = document.getElementById('account-root') || root; show(box, 'danger', error.message); });
 })();

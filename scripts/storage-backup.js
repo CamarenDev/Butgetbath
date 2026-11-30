@@ -44,7 +44,16 @@ function referencedFiles(db) {
 
 function sha256(file) {
   const hash = crypto.createHash('sha256');
-  hash.update(fs.readFileSync(file));
+  const fd = fs.openSync(file, 'r');
+  try {
+    const chunk = Buffer.allocUnsafe(128 * 1024);
+    let offset = 0, bytes;
+    do {
+      bytes = fs.readSync(fd, chunk, 0, chunk.length, offset);
+      offset += bytes;
+      if (bytes) hash.update(bytes === chunk.length ? chunk : chunk.subarray(0, bytes));
+    } while (bytes > 0);
+  } finally { fs.closeSync(fd); }
   return hash.digest('hex');
 }
 
