@@ -13,6 +13,7 @@ const { createGoogleCalendar } = require('./lib/gcal');
 const { createApi } = require('./lib/api');
 const { validateConfig } = require('./lib/config');
 const { createClientIp } = require('./lib/client-ip');
+const { createOperations } = require('./lib/operations');
 
 const distDir = path.join(__dirname, 'dist');
 const types = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.webp': 'image/webp', '.jpg': 'image/jpeg', '.mp4': 'video/mp4', '.xml': 'application/xml; charset=utf-8', '.txt': 'text/plain; charset=utf-8', '.webmanifest': 'application/manifest+json; charset=utf-8' };
@@ -38,16 +39,66 @@ function createServer(options = {}) {
   const adminEmails = options.adminEmails ?? config.adminEmails;
   const replyDomain = options.replyDomain ?? config.replies.domain;
   const webhookSecret = options.webhookSecret ?? config.replies.webhookSecret;
-  const mailer = options.mailer || createMailer(config.email);
+  const providerMailer = options.mailer || createMailer(config.email);
   const receiver = options.receiver !== undefined ? options.receiver : (config.replies.enabled ? createReceiver({ apiKey: config.email.apiKey }) : null);
   const gcal = options.gcal || createGoogleCalendar({ calendarId: config.calendar.id, credentials: config.calendar.credentials });
   const clientIp = options.clientIp || createClientIp({
     trustProxy: options.trustProxy ?? config.trustProxy,
     trustedProxyIps: options.trustedProxyIps ?? config.trustedProxyIps
   });
-  const db = openDb(dataDir);
   const templates = createTemplates(siteUrl, { phone: process.env.BUSINESS_PHONE || (() => { try { return require('./site.json').phone || ''; } catch { return ''; } })() });
-  const api = createApi({ db, dataDir, mailer, templates, siteUrl, notifyEmail, adminEmails, replyDomain, webhookSecret, receiver, gcal, clientIp, secureCookies: siteUrl.startsWith('https://'), paymentsEnabled: config.paymentsEnabled });
+  const operations = options.operations || createOperations({
+    dataDir,
+    mailer: providerMailer,
+    templates,
+    notifyEmail,
+    siteUrl
+  });
+  let pushHub = null;
+  async function mirrorBrowserNotification(message) {
+    if (!pushHub?.enabled) return;
+    const recipients = (Array.isArray(message.to) ? message.to : [message.to]).map(value => String(value || '').trim().toLowerCase()).filter(Boolean);
+    const targets = [...new Set(recipients.map(email => db.prepare('SELECT id FROM users WHERE email = ? COLLATE NOCASE').get(email)?.id).filter(Boolean))];
+    if (!targets.length) return;
+    const links = String(message.text || '').match(/https?:\/\/[^\s)>"']+/g) || [];
+    const local = links.map(value => {
+      try { const url = new URL(value); return url.origin === new URL(siteUrl).origin ? url.pathname + url.search : ''; } catch { return ''; }
+    }).find(Boolean);
+    const body = String(message.text || '').replace(/\s+/g, ' ').trim().slice(0, 180);
+    await pushHub.notifyUsers(targets, {
+      title: String(message.subject || 'Budget Bath update').slice(0, 80),
+      body: body || 'Open your account for the latest update.',
+      url: local || '/account/',
+      tag: `update-${crypto.createHash('sha1').update(String(message.subject || '') + recipients.join(',')).digest('hex').slice(0, 12)}`,
+      icon: '/icon-192.png',
+      badge: '/favicon.svg'
+    });
+  }
+  const mailer = async message => {
+    try {
+      const recipient = Array.isArray(message.to) ? message.to.join(', ') : message.to;
+      operations.log('email_delivery_attempted', { recipient, subject: String(message.subject || '').slice(0, 200) });
+      const result = await providerMailer(message);
+      if (result?.skipped) {
+        operations.log('email_delivery_skipped', { recipient, subject: String(message.subject || '').slice(0, 200), reason: result.error || result.capability?.reason || 'Email is disabled' }, 'warn');
+      } else if (result && result.ok === false) {
+        throw new Error(result.error || 'Email provider rejected the message.');
+      } else {
+        operations.log('email_delivery_sent', { recipient, subject: String(message.subject || '').slice(0, 200), providerId: result?.id || '' });
+      }
+      await mirrorBrowserNotification(message);
+      return result;
+    } catch (error) {
+      void operations.problem('email_delivery_failed', { message: error.message, recipient: Array.isArray(message.to) ? message.to.join(', ') : message.to, subject: String(message.subject || '').slice(0, 200), fingerprint: `email:${error.message}` });
+      await mirrorBrowserNotification(message);
+      throw error;
+    }
+  };
+  mailer.capability = providerMailer.capability;
+  mailer.configured = providerMailer.configured;
+  const db = openDb(dataDir);
+  const api = createApi({ db, dataDir, mailer, templates, siteUrl, notifyEmail, adminEmails, replyDomain, webhookSecret, receiver, gcal, clientIp, secureCookies: siteUrl.startsWith('https://'), paymentsEnabled: config.paymentsEnabled, operations, pushConfig: config.push });
+  pushHub = api.push;
   const recent = new Map();
 
   const sendJson = (res, status, body) => {
@@ -114,6 +165,7 @@ function createServer(options = {}) {
     const idempotencyKey = rawKey || `legacy-${legacyFingerprint}`;
     try {
       persistLead(clean, input.marketing === true, idempotencyKey);
+      operations.activity('customer_request_received', { type: clean.type, name: clean.name, email: clean.email, location: clean.location, interest: clean.interest });
     } catch (error) {
       console.error('Unable to save submission:', error);
       return sendJson(res, 500, { error: 'We could not send your information right now. Please try again later.' });
@@ -189,7 +241,10 @@ function createServer(options = {}) {
       if (mailer.capability?.().state === 'available') db.prepare("UPDATE notification_jobs SET status = 'pending', sent_messages = '[]' WHERE status = 'skipped'").run();
       const jobs = db.prepare("SELECT idempotency_key FROM notification_jobs WHERE status IN ('pending', 'failed') OR (status = 'processing' AND updated_at < ?) LIMIT 50").all(new Date(Date.now() - 2 * 60 * 1000).toISOString());
       for (const job of jobs) await processLeadNotifications(job.idempotency_key);
-    } catch (error) { console.error('Lead notification retry failed:', error.message); }
+    } catch (error) {
+      console.error('Lead notification retry failed:', error.message);
+      operations.problem('notification_retry_failed', { message: error.message, kind: 'lead_notification' });
+    }
   }
   const retryTimer = options.retryLeadEmails === false ? null : setInterval(retryLeadNotifications, 5 * 60 * 1000);
   retryTimer?.unref();
@@ -232,7 +287,15 @@ function createServer(options = {}) {
     try {
       let pathname;
       try { pathname = decodeURIComponent(new URL(req.url, 'http://localhost').pathname); } catch { return sendJson(res, 400, { error: 'Bad request.' }); }
-      if (pathname === '/healthz') return sendJson(res, 200, { status: 'ok' });
+      if (pathname === '/healthz') {
+        try {
+          db.prepare('SELECT 1 AS ok').get();
+          return sendJson(res, 200, { status: 'ok' });
+        } catch (error) {
+          operations.problem('health_check_database_failed', { message: error.message });
+          return sendJson(res, 503, { status: 'error' });
+        }
+      }
       if (pathname === '/api/submissions') {
         if (req.method !== 'POST') return sendJson(res, 405, { error: 'Method not allowed.' });
         return await submit(req, res);
@@ -275,8 +338,12 @@ function createServer(options = {}) {
   server.on('close', () => { clearInterval(retryTimer); stopMonitor(); stopAlerts(); stopHolidays(); stopZoho(); db.close(); });
   if (siteUrl.startsWith('https://')) headers['Strict-Transport-Security'] = 'max-age=31536000; includeSubDomains';
   server.seoSync = api.seoSync;
+  server.operations = operations;
   server.headersTimeout = 15000; server.requestTimeout = 120000; server.keepAliveTimeout = 5000; server.maxHeadersCount = 60;
   server.bookings = api.bookings;
+  server.lifecycle = api.lifecycle;
+  server.on('listening', () => operations.log('server_listening', { pid: process.pid, address: server.address() }));
+  server.on('close', () => operations.close({ pid: process.pid, uptimeSec: Math.round(process.uptime()) }));
   return server;
 }
 

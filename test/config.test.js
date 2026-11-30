@@ -16,6 +16,7 @@ test('runtime config validates core settings and degrades incomplete optional in
   }, { warn: message => warnings.push(message) });
   assert.equal(config.email.enabled, false);
   assert.equal(config.calendar.enabled, false);
+  assert.equal(config.push.enabled, false);
   assert.equal(config.trustProxy, true);
   assert.deepEqual(config.trustedProxyIps, []);
   assert.ok(warnings.some(message => /Email is disabled/.test(message)));

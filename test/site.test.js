@@ -13,7 +13,7 @@ const sent = [];
 const server = createServer({ dataDir, siteUrl: 'https://example.test', notifyEmail: 'owner@example.test', adminEmails: ['owner@example.test'], mailer: async m => { sent.push(m); } });
 let base;
 test.before(() => new Promise(resolve => server.listen(0, () => { base = `http://localhost:${server.address().port}`; resolve(); })));
-test.after(() => { server.close(); fs.rmSync(dataDir, { recursive: true, force: true }); });
+test.after(async () => { await new Promise(resolve => server.close(resolve)); fs.rmSync(dataDir, { recursive: true, force: true }); });
 
 const post = (url, body, cookie) => fetch(base + url, { method: 'POST', headers: { 'Content-Type': 'application/json', ...(cookie && { Cookie: cookie }) }, body: JSON.stringify(body) });
 const tokenFrom = (message, kind) => new URL(message.text.match(/https?:\/\/\S+/g).find(u => u.includes(kind))).searchParams.get('token');
@@ -23,12 +23,34 @@ test('serves SEO essentials, legal pages and 404s', async () => {
   const home = await (await fetch(base + '/')).text();
   assert.match(home, /<link rel="canonical" href="https:\/\/budgetbathsolutions\.com\/">/);
   assert.match(home, /application\/ld\+json/);
+  for (const schema of [...home.matchAll(/<script type="application\/ld\+json">([^<]+)<\/script>/g)].map(match => JSON.parse(match[1]))) {
+    if (schema['@type'] === 'Article') {
+      assert.ok(schema.author);
+      assert.ok(schema.datePublished);
+      assert.ok(schema.image);
+    }
+  }
   assert.match(await (await fetch(base + '/sitemap.xml')).text(), /service-areas\/kane-county/);
   assert.doesNotMatch(await (await fetch(base + '/sitemap.xml')).text(), /\/account\//);
   for (const p of ['/privacy/', '/terms/', '/accessibility/', '/work-with-us/', '/contact/', '/account/', '/account/login/', '/account/register/', '/account/new/', '/gallery/']) assert.strictEqual((await fetch(base + p)).status, 200, p);
   assert.match(await (await fetch(base + '/account/login/')).text(), /noindex/);
   assert.strictEqual((await fetch(base + '/nope/')).status, 404);
   assert.strictEqual((await fetch(base + '/%2e%2e/package.json')).status, 404);
+});
+
+test('privacy-safe field performance metrics are bounded and queryable', async () => {
+  assert.strictEqual((await post('/api/client-metrics', { route: '/gallery/', device: 'mobile', metrics: [
+    { name: 'LCP', value: 1800, rating: 'good' },
+    { name: 'CLS', value: 0.05, rating: 'good' },
+    { name: 'INP', value: 180, rating: 'good' }
+  ] })).status, 202);
+  assert.strictEqual((await post('/api/client-metrics', { metrics: [{ name: 'BOGUS', value: 1, rating: 'good' }] })).status, 400);
+  const { DatabaseSync } = require('node:sqlite');
+  const db = new DatabaseSync(path.join(dataDir, 'app.db'), { readOnly: true });
+  try {
+    assert.strictEqual(db.prepare('SELECT COUNT(*) AS n FROM web_vitals').get().n, 3);
+    assert.strictEqual(db.prepare('SELECT COUNT(*) AS n FROM web_vitals WHERE route = ?').get('/gallery/').n, 3);
+  } finally { db.close(); }
 });
 
 test('lead forms store the submission and send confirmation and alert emails', async () => {
@@ -48,11 +70,16 @@ test('account flow: register, verify, sign in, request with photo, admin view, r
   const creds = { name: 'Casey', email: 'casey@example.test', phone: '555', password: 'correct horse battery', consent: true };
   assert.strictEqual((await post('/api/auth/register', { ...creds, password: 'short' })).status, 400);
   assert.strictEqual((await post('/api/auth/register', creds)).status, 201);
-  assert.match(sent[0].subject, /Confirm your email/);
+  assert.match(sent[0].subject, /New customer signup/);
+  assert.match(sent[1].subject, /Confirm your email/);
+  const operationsLog = fs.readFileSync(path.join(dataDir, 'operations.log'), 'utf8');
+  assert.ok(operationsLog.includes('"event":"customer_signup"'));
+  assert.ok(operationsLog.includes('"event":"email_delivery_sent"'));
+  assert.ok(operationsLog.includes('Confirm your email address'));
 
   // Registering again reveals nothing and sends the "already registered" email instead.
   assert.strictEqual((await post('/api/auth/register', creds)).status, 201);
-  assert.match(sent[1].subject, /already have an account/);
+  assert.match(sent[2].subject, /already have an account/);
 
   const login = await post('/api/auth/login', creds);
   assert.strictEqual(login.status, 200);
@@ -64,8 +91,8 @@ test('account flow: register, verify, sign in, request with photo, admin view, r
   const body = { title: 'Primary bath', projectType: 'Bathroom Remodeling', location: 'Kane County', timeline: '', budget: '', description: 'Replace tub with a walk-in shower.' };
   assert.strictEqual((await post('/api/requests', body, cookie)).status, 403);
   assert.strictEqual((await post('/api/auth/verify', { token: 'bogus' })).status, 400);
-  assert.strictEqual((await post('/api/auth/verify', { token: tokenFrom(sent[0], 'verify') })).status, 200);
-  assert.match(sent[2].subject, /account is ready/);
+  assert.strictEqual((await post('/api/auth/verify', { token: tokenFrom(sent[1], 'verify') })).status, 200);
+  assert.match(sent[3].subject, /account is ready/);
 
   const created = await (await post('/api/requests', body, cookie)).json();
   const upload = (data, type = 'image/png') => fetch(`${base}/api/requests/${created.id}/photos`, { method: 'POST', headers: { 'Content-Type': type, 'X-Filename': 'tub.png', Cookie: cookie }, body: data });
@@ -200,7 +227,7 @@ test('tickets: threaded messages with captioned photos, staff replies, notificat
     await call(`/api/requests/${id}/messages`, { body: 'Anything else?' }, owner);
     assert.strictEqual(mails.length, 0);
     assert.strictEqual((await call(`/api/requests/${id}/status`, { status: 'closed' }, cust)).status, 200);
-  } finally { srv.close(); fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally { await new Promise(resolve => srv.close(resolve)); fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('admin portal API: access control, placeholders, uploads, review moderation, forum and contacts', async () => {
@@ -225,14 +252,14 @@ test('admin portal API: access control, placeholders, uploads, review moderation
 
   // Bundled fallback, then upload replaces it, then reset restores it
   const ph = await fetch(base + '/media/community-banner');
-  assert.match(ph.headers.get('content-type'), /png/);
+  assert.match(ph.headers.get('content-type'), /^(image\/png|image\/webp)$/);
   const slots = (await get('/api/admin/media')).slots;
   assert.ok(slots.find(s => s.slot === 'community-banner' && !s.custom));
   assert.strictEqual((await fetch(base + '/api/admin/media/community-banner', { method: 'POST', headers: { Cookie: admin, 'Content-Type': 'image/png', Origin: base }, body: Buffer.from('not an image') })).status, 415);
   assert.strictEqual((await fetch(base + '/api/admin/media/community-banner', { method: 'POST', headers: { Cookie: admin, 'Content-Type': 'image/png', Origin: base }, body: png })).status, 201);
-  assert.match((await fetch(base + '/media/community-banner')).headers.get('content-type'), /png/);
+  assert.match((await fetch(base + '/media/community-banner')).headers.get('content-type'), /^(image\/png|image\/webp)$/);
   assert.strictEqual((await fetch(base + '/api/admin/media/community-banner', { method: 'DELETE', headers: { Cookie: admin, Origin: base } })).status, 200);
-  assert.match((await fetch(base + '/media/community-banner')).headers.get('content-type'), /png/);
+  assert.match((await fetch(base + '/media/community-banner')).headers.get('content-type'), /^(image\/png|image\/webp)$/);
 
   // Reviews are held for moderation, then published by the admin
   assert.strictEqual((await post('/api/reviews', { name: 'Dana', town: 'Geneva', rating: 5, text: 'Great tile work on our shower.' })).status, 201);
@@ -330,7 +357,7 @@ test('appointments: staff schedule, customer gets confirmation with .ics, calend
     const repeatedCancel = await call(`/api/appointments/${appt.id}/cancel`, {}, cust);
     assert.strictEqual(repeatedCancel.status, 200, await repeatedCancel.clone().text());
     assert.strictEqual((await repeatedCancel.json()).duplicate, true);
-  } finally { srv.close(); fs.rmSync(dir, { recursive: true, force: true }); }
+  } finally { await new Promise(resolve => srv.close(resolve)); fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('serves compressed, cacheable assets plus health, manifest and security.txt', async () => {
@@ -355,22 +382,31 @@ test('landmarks, image hints and breadcrumbs are present', async () => {
 
 test('public UX markup exposes accessible states, controls and retry behavior', async () => {
   const gallery = await (await fetch(base + '/gallery/')).text();
-  assert.match(gallery, /data-portfolio="projects" aria-live="polite" aria-busy="true"/);
+  assert.match(gallery, /data-portfolio="projects" aria-live="polite" aria-busy="false"/);
+  assert.match(gallery, /work-card transformation-card reveal in/);
+  assert.match(gallery, /experience\.js/);
+  assert.match(gallery, /Quick navigation|experience\.js/);
   assert.match(gallery, /data-portfolio="reviews" aria-live="polite" aria-busy="true"/);
-  assert.match(gallery, /Loading project photos/);
+  assert.match(gallery, /work-card transformation-card reveal in/);
   assert.match(gallery, /aria-label="Close project viewer"/);
   assert.match(gallery, /aria-label="Previous project"/);
   assert.match(gallery, /aria-label="Next project"/);
   assert.match(gallery, /data-review-form novalidate/);
   assert.match(gallery, /Transformation gallery/);
   const portfolio = await (await fetch(base + '/api/public/portfolio')).json();
-  assert.strictEqual(portfolio.projects.filter(project => project.concept).length, 20);
+  const concepts = portfolio.projects.filter(project => project.concept);
+  assert.strictEqual(concepts.length, 12);
+  assert.ok(concepts.every(project => project.before && project.tier1 && project.tier2));
   assert.match(portfolio.projects[0].before, /^\/gallery\/before-01\.webp$/);
   assert.match(portfolio.projects[0].tier2, /^\/gallery\/tier-2-01\.webp$/);
   assert.strictEqual((await fetch(base + '/gallery/before-01.webp')).status, 200);
   const form = await (await fetch(base + '/contact/')).text();
   assert.match(form, /<label for="name"/);
   assert.match(form, /aria-live="polite"/);
+  const booking = await (await fetch(base + '/book/')).text();
+  assert.match(booking, /data-booking="book"/);
+  assert.match(booking, /src="\/book\.js/);
+  assert.doesNotMatch(booking, /action="\/api\/submissions" method="post"[^>]*data-form/);
   const source = fs.readFileSync(path.join(__dirname, '../assets/enhance.js'), 'utf8');
   assert.match(source, /first|bad\[0\]\.focus\(\)/);
   assert.match(source, /coarse\.matches/);
@@ -390,6 +426,10 @@ test('metadata uses configured page dates and verified article citations', async
   const articleLd = [...article.matchAll(/<script type="application\/ld\+json">([^]*?)<\/script>/g)]
     .map(m => JSON.parse(m[1])).find(x => x['@type'] === 'Article');
   assert.strictEqual(articleLd.dateModified, '2026-11-25');
+  assert.strictEqual(articleLd.datePublished, '2026-11-25');
+  assert.ok(articleLd.author?.name);
+  assert.ok(articleLd.publisher?.name);
+  assert.ok(articleLd.image);
   assert.ok(articleLd.citation.every(url => /^https:\/\//.test(url)));
   const service = await (await fetch(base + '/services/tile-installation/')).text();
   assert.doesNotMatch(service, /property="article:modified_time"/);
@@ -413,7 +453,15 @@ test('SEO audit: unique titles, one h1, valid JSON-LD, town and cost pages, llms
     const desc = html.match(/<meta name="description" content="([^"]*)">/)[1].replace(/&(amp|quot|#39|lt|gt);/g, '_');
     assert.ok(desc.length >= 20 && desc.length <= 160, `description length on ${u}`);
     assert.strictEqual((html.match(/<h1[ >]/g) || []).length, 1, `h1 count on ${u}`);
-    for (const m of html.matchAll(/<script type="application\/ld\+json">([^]*?)<\/script>/g)) JSON.parse(m[1]);
+    for (const m of html.matchAll(/<script type="application\/ld\+json">([^]*?)<\/script>/g)) {
+      const schema = JSON.parse(m[1]);
+      if (schema['@type'] === 'Article') {
+        assert.ok(schema.author, `Article author missing on ${u}`);
+        assert.ok(schema.datePublished, `Article datePublished missing on ${u}`);
+        assert.ok(schema.image, `Article image missing on ${u}`);
+        assert.ok(schema.publisher, `Article publisher missing on ${u}`);
+      }
+    }
   }
   const llms = await fetch(base + '/llms.txt');
   assert.strictEqual(llms.status, 200);

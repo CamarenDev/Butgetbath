@@ -95,6 +95,31 @@ document.querySelectorAll('form[data-form]').forEach(form => {
     el('span', { class: 'stars', role: 'img', 'aria-label': `${r.rating} out of 5 stars`, text: '\u2605'.repeat(r.rating) + '\u2606'.repeat(5 - r.rating) }),
     el('p', { text: `\u201c${r.text}\u201d` }),
     el('footer', {}, el('span', { class: 'avatar', 'aria-hidden': 'true', text: r.name[0] }), el('span', {}, el('strong', { text: r.name }), el('small', { text: r.town }))));
+  const publishReviewSchema = reviews => {
+    document.querySelector('script[data-review-schema]')?.remove();
+    const valid = reviews.filter(r => !r.sample && r.text && r.name && Number.isFinite(Date.parse(r.date)));
+    if (!valid.length) return;
+    const schema = {
+      '@context': 'https://schema.org',
+      '@type': 'ItemList',
+      itemListElement: valid.map((r, index) => ({
+        '@type': 'ListItem',
+        position: index + 1,
+        item: {
+          '@type': 'Review',
+          author: { '@type': 'Person', name: r.name },
+          datePublished: new Date(r.date).toISOString(),
+          reviewBody: r.text,
+          text: r.text,
+          reviewRating: { '@type': 'Rating', ratingValue: Number(r.rating) || 5, bestRating: 5, worstRating: 1 },
+          itemReviewed: { '@type': 'GeneralContractor', '@id': 'https://budgetbathsolutions.com/#business', name: 'Budget Bath Solutions' }
+        }
+      }))
+    };
+    const script = el('script', { type: 'application/ld+json', 'data-review-schema': '' });
+    script.textContent = JSON.stringify(schema).replace(/</g, '\\u003c');
+    document.head.append(script);
+  };
 
   function lightbox(grid) {
     let dlg = document.getElementById('lightbox');
@@ -183,13 +208,17 @@ document.querySelectorAll('form[data-form]').forEach(form => {
         kind === 'error' ? el('button', { type: 'button', class: 'btn btn-outline-dark', 'data-retry-portfolio': '', text: 'Try again' }) : ''));
     };
     const load = async () => {
-      containers.forEach(box => setState(box, 'loading', box.dataset.portfolio === 'reviews' ? 'Loading reviews…' : 'Loading project photos…'));
+      containers.forEach(box => {
+        if (!box.querySelector('.work-card') || box.dataset.portfolio === 'reviews') setState(box, 'loading', box.dataset.portfolio === 'reviews' ? 'Loading reviews…' : 'Loading project photos…');
+        else box.setAttribute('aria-busy', 'true');
+      });
       try {
         const response = await fetch('/api/public/portfolio');
         if (!response.ok) throw new Error(`Portfolio request failed with status ${response.status}`);
         const data = await response.json();
         if (!Array.isArray(data.projects) || !Array.isArray(data.reviews)) throw new Error('Portfolio response was not valid');
         const { projects, reviews } = data;
+        publishReviewSchema(reviews);
       containers.forEach(box => {
         const limit = Number(box.dataset.limit) || Infinity;
         if (box.dataset.portfolio === 'projects') {

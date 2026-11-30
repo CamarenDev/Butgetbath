@@ -134,3 +134,52 @@ a[href^="http"]:not([href*="budgetbathsolutions"]):not(.btn)[target=_blank]::aft
 @keyframes book-spin{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){.book-loading::before{animation:none}}
 @media(max-width:420px){.book-dl{grid-template-columns:1fr}.book-dl dd{margin-bottom:.4rem}}
+.push-card {
+  position: fixed;
+  z-index: 1090;
+  right: 1rem;
+  bottom: 1rem;
+  width: min(390px, calc(100vw - 2rem));
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: .85rem;
+  align-items: start;
+  padding: 1rem;
+  color: #14213d;
+  background: rgba(255, 255, 255, .97);
+  border: 1px solid rgba(10, 31, 68, .13);
+  border-radius: 1rem;
+  box-shadow: 0 1.25rem 3.5rem rgba(10, 31, 68, .2);
+  backdrop-filter: blur(14px);
+  animation: push-card-in .28s ease-out;
+}
+.push-card .notification-bell {
+  display: grid;
+  width: 2.65rem;
+  height: 2.65rem;
+  place-items: center;
+  color: #fff;
+  background: linear-gradient(135deg, #0a1f44, #173e73);
+  border-radius: .8rem;
+  box-shadow: 0 .5rem 1rem rgba(10, 31, 68, .2);
+}
+.push-card-title { display: block; font-size: 1rem; margin-bottom: .2rem; }
+.push-card-copy { margin: 0 0 .7rem; color: #58657a; font-size: .875rem; line-height: 1.4; }
+.push-card-close {
+  width: 1.75rem;
+  height: 1.75rem;
+  padding: 0;
+  color: #617086;
+  background: transparent;
+  border: 0;
+  border-radius: 50%;
+  font-size: 1.35rem;
+  line-height: 1;
+}
+.push-card-close:hover, .push-card-close:focus-visible { color: #0a1f44; background: #eef1f5; }
+@keyframes push-card-in { from { opacity: 0; transform: translateY(1rem) scale(.98); } to { opacity: 1; transform: none; } }
+@media (max-width: 575.98px) {
+  .push-card { right: .65rem; bottom: .65rem; width: calc(100vw - 1.3rem); padding: .9rem; }
+  .push-card.push-above-mobile { bottom: 4.75rem; }
+}
+@media (prefers-reduced-motion: reduce) { .push-card { animation: none; } }

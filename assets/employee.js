@@ -218,7 +218,15 @@
         j.status === 'open' ? button('Start job', async () => { await send(`/api/employee/jobs/${j.id}/status`, { status: 'in_progress' }); await render(); }) : null,
         button('Mark complete', async () => { if (confirm('Mark this job complete?')) { await send(`/api/employee/jobs/${j.id}/status`, { status: 'completed' }); await render(); } }, 'btn-success')));
     };
-    box.append(el('h2', { class: 'h4', text: 'My jobs' }), active.length ? active.map(j => jobCard(j, true)) : empty('No jobs assigned to you right now.'),
+    const next = active.find(j => j.status === 'in_progress') || active[0];
+    const nextAction = next ? el('section', { class: 'employee-next-action' },
+      el('div', {}, el('span', { class: 'employee-next-label', text: 'Your next action' }), el('h2', { class: 'h4 mb-1', text: `#${next.id} ${next.title}` }), el('p', { class: 'mb-0', text: [next.area, next.scheduledAt && `Scheduled: ${next.scheduledAt}`, next.dueAt && `Finish by: ${stamp(next.dueAt)}`].filter(Boolean).join(' · ') })),
+      el('div', { class: 'employee-next-actions' },
+        next.address ? el('a', { class: 'btn btn-brass', href: `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(next.address)}`, target: '_blank', rel: 'noopener noreferrer', text: 'Get directions' }) : null,
+        next.customerPhone ? el('a', { class: 'btn btn-outline-dark', href: `tel:${next.customerPhone.replace(/[^+0-9]/g, '')}`, text: 'Call customer' }) : null,
+        el('button', { class: 'btn btn-dark', type: 'button', onclick: () => { document.getElementById(`job-${next.id}`)?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); }, text: next.status === 'open' ? 'Open job details' : 'View active job' }))) : null;
+    const activeCards = active.map(j => { const node = jobCard(j, true); node.id = `job-${j.id}`; return node; });
+    box.append(nextAction, el('h2', { class: 'h4', text: 'My jobs' }), active.length ? activeCards : empty('No jobs assigned to you right now.'),
       el('h2', { class: 'h4 mt-4', text: 'Open jobs' }), open.length ? open.map(j => jobCard(j, false)) : empty('No open jobs at the moment.'),
       el('h2', { class: 'h4 mt-4', text: 'Job history' }), history.length ? history.map(j => jobCard(j, true)) : empty('Completed jobs will appear here.'));
   }

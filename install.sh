@@ -4,7 +4,7 @@
 #   sudo ./install.sh                       install with the built-in domain and admin email (no questions)
 #   sudo ./install.sh --domain example.com --admin-email you@example.com   override any default
 #
-# What it does: installs Node 24, copies the site to /opt/budgetbath, creates a locked-down service user,
+# What it does: installs Node 26 LTS, copies the site to /opt/budgetbath, creates a locked-down service user,
 # writes the settings file, builds the site, runs it as a systemd service behind nginx (with free HTTPS
 # from Let's Encrypt when a domain is given), turns on a firewall, then checks that everything works.
 # Safe to run again: it updates the code and keeps your settings and data (/etc/budgetbath/env, /var/lib/budgetbath).
@@ -19,7 +19,7 @@ ENV_FILE=$CONF_DIR/env
 SERVICE=budgetbath
 APP_USER=budgetbath
 PORT=3000
-NODE_MAJOR=24
+NODE_MAJOR=26
 SRC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 # Built-in defaults so nothing has to be typed in; every one can still be overridden with an option.
@@ -161,7 +161,7 @@ DOMAIN="${DOMAIN#http://}"; DOMAIN="${DOMAIN#https://}"; DOMAIN="${DOMAIN%%/*}"
 [ -z "$LE_EMAIL" ] && LE_EMAIL="$ADMIN_EMAIL"
 [[ -z "$DOMAIN" || "$DOMAIN" =~ ^[A-Za-z0-9.-]+$ ]] || die "That domain name has invalid characters."
 for e in "$ADMIN_EMAIL" "$DEV_EMAIL" "$NOTIFY_EMAIL" "$LE_EMAIL"; do
-  [[ -z "$e" || "$e" =~ ^[^[:space:],\"\'\\]+@[^[:space:],\"\'\\]+\.[^[:space:],\"\'\\]+$ ]] || die "Invalid email address: $e"
+  [[ -z "$e" || "$e" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]] || die "Invalid email address: $e"
 done
 for v in "$PHONE" "$RESEND_KEY"; do [[ "$v" != *[\"\\\$\`]* ]] || die "Phone and API key cannot contain quotes, backslashes, \$ or backticks."; done
 [ "$WITH_SSL" -eq 1 ] && [ -z "$LE_EMAIL" ] && warn "No email for the HTTPS certificate; it will be registered without one."
@@ -190,7 +190,7 @@ if ! apt-get update -qq; then
   warn "apt-get update reported errors (often a broken third-party repo or bad clock/DNS); continuing with the package lists that did download."
   apt-get update 2>&1 | grep -E '^(E:|Err:)' >&2 || true
 fi
-PKGS=(ca-certificates curl gnupg rsync openssl sqlite3)
+PKGS=(ca-certificates curl gnupg rsync openssl sqlite3 libatomic1)
 [ "$WITH_NGINX" -eq 1 ] && PKGS+=(nginx)
 [ "$WITH_SSL" -eq 1 ] && PKGS+=(certbot python3-certbot-nginx)
 [ "$WITH_FIREWALL" -eq 1 ] && PKGS+=(ufw)
@@ -235,7 +235,8 @@ if [ -d "$SRC_DIR/data" ] && [ -z "$(ls -A "$DATA_DIR" 2>/dev/null)" ] && [ -n "
   ok "Copied existing data from $SRC_DIR/data"
 fi
 cd "$APP_DIR"
-if [ -f package-lock.json ]; then npm ci --omit=dev --no-audit --no-fund --loglevel=error; else npm install --omit=dev --no-audit --no-fund --loglevel=error; fi
+[ -s package-lock.json ] || die "package-lock.json is required for a reproducible installation."
+npm ci --omit=dev --no-audit --no-fund --loglevel=error
 ok "Dependencies installed"
 
 # ---------------------------------------------------------------- settings
@@ -269,6 +270,11 @@ set_env ADMIN_EMAILS "$ADMIN_EMAIL,$DEV_EMAIL"
 set_env NOTIFY_EMAIL "$NOTIFY_EMAIL"
 set_env BUSINESS_PHONE "$PHONE"
 set_env RESEND_API_KEY "$RESEND_KEY"
+if [ -z "$(get_env VAPID_PUBLIC_KEY)" ] || [ -z "$(get_env VAPID_PRIVATE_KEY)" ]; then
+  while IFS='=' read -r key value; do set_env "$key" "$value"; done < <(node scripts/generate-vapid-keys.js)
+  ok "Created browser-notification VAPID keys"
+fi
+set_env VAPID_SUBJECT "mailto:$NOTIFY_EMAIL"
 if [ -n "$RESEND_KEY" ] && [ -n "$DOMAIN" ] && get_env EMAIL_FROM | grep -q 'yourdomain.com'; then
   set_env EMAIL_FROM "Budget Bath Solutions <hello@${DOMAIN#www.}>"
   warn "Emails are sent from hello@${DOMAIN#www.}. That domain must be verified in your Resend account, or change EMAIL_FROM in $ENV_FILE."
@@ -287,8 +293,8 @@ ok "Settings saved in $ENV_FILE (readable only by root and the service)"
 
 # ---------------------------------------------------------------- build
 step "Building the site"
-runas() { runuser -u "$APP_USER" -- env -i HOME="$DATA_DIR" PATH="$PATH" bash -c "set -a; . '$ENV_FILE'; set +a; cd '$APP_DIR' && $*"; }
-runas "node build.js" | tail -2
+runas() { runuser -u "$APP_USER" -- env -i HOME="$DATA_DIR" PATH="$PATH" bash -c "cd '$APP_DIR' && $*"; }
+runas "node --env-file='$ENV_FILE' build.js" | tail -2
 [ -s "$APP_DIR/dist/index.html" ] || die "The build did not produce dist/index.html."
 ok "Site built"
 # The build also writes the SEO files; the service keeps them fresh when content changes (lib/seo-sync.js).
@@ -330,7 +336,7 @@ User=$APP_USER
 Group=$APP_USER
 WorkingDirectory=$APP_DIR
 EnvironmentFile=$ENV_FILE
-ExecStart=$NODE_BIN $APP_DIR/server.js
+ExecStart=$NODE_BIN $APP_DIR/scripts/start-server.js
 Restart=always
 RestartSec=3
 NoNewPrivileges=true
@@ -490,7 +496,16 @@ fi
 if [ -n "$(get_env BUSINESS_PHONE)" ]; then expect "Business phone appears on the site" "$LOCAL/" "$(get_env BUSINESS_PHONE | tr -cd '0-9' | tail -c 4)"; fi
 if [ "$RUN_TESTS" -eq 1 ]; then
   step "Running the full test suite"
-  if (cd "$APP_DIR" && node --test 2>&1 | tail -8); then ok "Test run finished (see the summary above)"; fi
+  TEST_LOG="$(mktemp)"
+  if (cd "$APP_DIR" && node --test >"$TEST_LOG" 2>&1); then
+    tail -8 "$TEST_LOG"
+    ok "Full test suite passed"
+  else
+    tail -30 "$TEST_LOG"
+    FAILS=$((FAILS + 1))
+    printf '  %s✖%s Full test suite failed.\n' "$R" "$N"
+  fi
+  rm -f "$TEST_LOG"
 fi
 
 # ---------------------------------------------------------------- summary

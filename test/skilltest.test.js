@@ -82,7 +82,13 @@ test('hiring skills test: emailed token, shuffled hidden answers, server grading
     const detail = (await call('admin', 'GET', `/api/admin/applications/${apps[0].id}/test/Plumber`)).data;
     assert.equal(detail.missed.length, 4);
     assert.equal((await call('admin', 'POST', `/api/admin/applications/${apps[0].id}/test/Plumber`, {})).res.status, 200);
-    assert.equal((await call('web', 'GET', `/api/applications/test?token=${token}&trade=Plumber`)).res.status, 200);
+    const restarted = await call('web', 'GET', `/api/applications/test?token=${token}&trade=Plumber`);
+    assert.equal(restarted.res.status, 200);
+    const { DatabaseSync } = require('node:sqlite');
+    const db = new DatabaseSync(path.join(dataDir, 'app.db'));
+    try { db.prepare('UPDATE skill_tests SET started_at = ? WHERE id = ?').run(new Date(Date.now() - (skills.TIME_LIMIT_MIN + 1) * 60000).toISOString(), restarted.data.attemptId); }
+    finally { db.close(); }
+    assert.equal((await call('web', 'POST', '/api/applications/test', { token, trade: 'Plumber', answers })).res.status, 410);
   } finally {
     await new Promise(resolve => server.close(resolve));
   }

@@ -1,4 +1,4 @@
-// Bathroom estimator (staff). Mobile-first. All data is inserted with textContent / setAttribute (never innerHTML).
+// Field estimator for bathroom, handyman and general construction work. Mobile-first; DOM writes use textContent.
 (() => {
   const root = document.querySelector('[data-estimator-page]');
   if (!root) return;
@@ -26,6 +26,11 @@
   const KIND_FALLBACK = { material: 'Materials', labor: 'Labor', sub: 'Subcontractor', equipment: 'Equipment', fee: 'Fees & permits', other: 'Other' };
 
   let me = null, boot_ = null, alertBox = el('div', { class: 'mb-3 est-alert', role: 'status', 'aria-live': 'polite' });
+  const offlineBar = el('div', { class: 'est-offline d-none', role: 'status', 'aria-live': 'polite', text: 'Offline: your field draft stays on this phone. Reconnect before creating or sending an estimate.' });
+  const updateOffline = () => offlineBar.classList.toggle('d-none', navigator.onLine);
+  addEventListener('online', updateOffline);
+  addEventListener('offline', updateOffline);
+  updateOffline();
   const notice = (kind, message) => { alertBox.className = `alert alert-${kind} mb-3`; alertBox.textContent = message; alertBox.scrollIntoView({ block: 'nearest' }); };
   const clear = () => { alertBox.className = 'mb-3'; alertBox.textContent = ''; };
   const act = fn => async (...a) => { try { clear(); await fn(...a); } catch (e) { if (e.status === 401) return start(); notice('danger', e.message); } };
@@ -82,7 +87,7 @@
     el('nav', { class: 'est-tabs', 'aria-label': 'Estimator sections' }, TABS.filter(t => !t[2] || me.role === 'admin').map(([id, label]) =>
       el('a', { class: `est-tab${id === current || (id === 'list' && current === 'edit') ? ' active' : ''}`, href: `#${id}`, ...(id === current ? { 'aria-current': 'page' } : {}), text: label }))));
 
-  const page = (current, ...kids) => { alertBox.className = 'mb-3'; alertBox.textContent = ''; root.replaceChildren(header(current), alertBox, ...kids); };
+  const page = (current, ...kids) => { alertBox.className = 'mb-3'; alertBox.textContent = ''; root.replaceChildren(header(current), offlineBar, alertBox, ...kids); };
 
   const processRows = proc => {
     if (!proc) return [];
@@ -131,7 +136,7 @@
     let timer;
     q.ctl.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(load, 250); });
     status.ctl.addEventListener('change', load);
-    page('list', el('div', { class: 'est-start' }, el('div', {}, el('h2', { class: 'est-start-t', text: 'Ready for a new estimate?' }), el('p', { class: 'mb-0', text: 'Answer a few questions, starting with the room, and get a full price, schedule and plan.' })), el('a', { class: 'btn btn-light btn-lg est-start-btn', href: '#new', text: 'Start estimate' })), tiles, el('div', { class: 'est-card' }, el('div', { class: 'row g-2' }, el('div', { class: 'col-sm-8' }, q.wrap), el('div', { class: 'col-sm-4' }, status.wrap))), out);
+    page('list', el('div', { class: 'est-start' }, el('div', {}, el('h2', { class: 'est-start-t', text: 'Ready for a new field estimate?' }), el('p', { class: 'mb-0', text: 'Choose bathroom, home repair, or any construction job. Add measurements and line items right from your phone.' })), el('a', { class: 'btn btn-light btn-lg est-start-btn', href: '#new', text: 'Start estimate' })), tiles, el('div', { class: 'est-card' }, el('div', { class: 'row g-2' }, el('div', { class: 'col-sm-8' }, q.wrap), el('div', { class: 'col-sm-4' }, status.wrap))), out);
     await load();
   }
 
@@ -183,7 +188,7 @@
     };
     const LAZY = ['electricalChanges', 'insulation', 'framing', 'soundproof'];
     const startDate = field('Planned start date (optional)', { type: 'date' });
-    const jobType = select('Job type', [['bathroom', 'Bathroom remodel'], ['handyman', 'Handyman / home repair']], 'bathroom');
+    const jobType = select('Job type', [['bathroom', 'Bathroom remodel'], ['handyman', 'Handyman / home repair'], ['general', 'General construction / any trade']], 'bathroom');
     const hm = { qty: {}, city: field('City or village of the job', { maxlength: '80', placeholder: 'e.g. Aurora' }), homeYear: field('Year home was built', { type: 'number', inputmode: 'numeric', min: '1800', max: '2100' }), startDate: field('Planned start date (optional)', { type: 'date' }), condo: check('Condo or HOA building') };
     const handymanBox = el('div');
     const tasksLoaded = api('/api/estimator/handyman/tasks').then(d => {
@@ -197,6 +202,66 @@
       }
     });
     const isHandyman = () => jobType.ctl.value === 'handyman';
+    const isGeneral = () => jobType.ctl.value === 'general';
+    const general = { assemblies: [], customItems: [], catalog: [] };
+    const generalBox = el('div');
+    const generalRender = () => {
+      const addAssembly = code => {
+        const row = general.catalog.find(x => x.code === code);
+        if (!row) return;
+        general.assemblies.push({ code, qty: 1, laborRate: '' });
+        generalRender(); refresh();
+      };
+      const list = general.assemblies.map((row, index) => {
+        const definition = general.catalog.find(x => x.code === row.code);
+        const qty = field('Quantity', { type: 'number', inputmode: 'decimal', step: 'any', min: '0.01', value: String(row.qty) });
+        const rate = field('Labor $ / hour (blank = default)', { type: 'number', inputmode: 'decimal', step: '0.01', min: '0', value: row.laborRate || '' });
+        qty.ctl.addEventListener('input', () => { row.qty = qty.ctl.value; refresh(); });
+        rate.ctl.addEventListener('input', () => { row.laborRate = rate.ctl.value; refresh(); });
+        return el('div', { class: 'field-assembly' }, el('strong', { text: definition?.name || row.code }), definition ? el('p', { class: 'small text-muted mb-2', text: `${definition.description} · ${definition.unit} · base material ${usd(definition.materialCents)}/${definition.unit}` }) : null,
+          el('div', { class: 'row' }, el('div', { class: 'col-6' }, qty.wrap), el('div', { class: 'col-6' }, rate.wrap)),
+          btn('Remove', () => { general.assemblies.splice(index, 1); generalRender(); refresh(); }, 'btn-sm btn-outline-danger'));
+      });
+      const customCards = general.customItems.map((row, index) => {
+        const name = field('Item or task', { maxlength: 200, value: row.name || '' });
+        const section = field('Area / section', { maxlength: 80, value: row.section || 'General' });
+        const qty = field('Qty', { type: 'number', inputmode: 'decimal', step: 'any', min: '0.01', value: row.qty || '1' });
+        const unit = select('Unit', UNITS_LOCAL.map(x => [x, x]), row.unit || 'ea');
+        const kind = select('Cost type', [['material', 'Material'], ['labor', 'Labor'], ['equipment', 'Equipment'], ['subcontractor', 'Subcontractor'], ['other', 'Other']], row.kind || 'material');
+        const cost = field('Unit cost ($)', { type: 'number', inputmode: 'decimal', step: '0.01', min: '0', value: row.unitCost || '' });
+        const waste = field('Waste %', { type: 'number', inputmode: 'decimal', step: '0.5', min: '0', max: '50', value: row.wastePct || '0' });
+        for (const [key, control] of Object.entries({ name, section, qty, unit, kind, cost, waste })) control.ctl.addEventListener('input', () => { row[{ name: 'name', section: 'section', qty: 'qty', unit: 'unit', kind: 'kind', cost: 'unitCost', waste: 'wastePct' }[key]] = control.ctl.value; refresh(); });
+        return el('div', { class: 'field-custom-line' }, el('div', { class: 'row' }, ...[name, section, qty, unit, kind, cost, waste].map(f => el('div', { class: 'col-6 col-md-4' }, f.wrap))), btn('Remove line', () => { general.customItems.splice(index, 1); generalRender(); refresh(); }, 'btn-sm btn-outline-danger'));
+      });
+      const picker = select('Add a field assembly', [['', 'Choose an assembly…'], ...general.catalog.map(x => [x.code, `${x.category}: ${x.name} (${x.unit})`])], '');
+      picker.ctl.addEventListener('change', () => { if (picker.ctl.value) { addAssembly(picker.ctl.value); picker.ctl.value = ''; } });
+      generalBox.replaceChildren(
+        el('div', { class: 'field-estimate-tools' }, picker.wrap,
+          btn('Add custom line', () => { general.customItems.push({ name: '', section: 'General', qty: 1, unit: 'ea', kind: 'material', unitCost: '', wastePct: 0 }); generalRender(); }, 'btn-primary'),
+          btn('Convert units', async () => {
+            const qty = Number(prompt('Quantity', '90'));
+            const from = prompt('From unit (sf, sqyd, in, lf, yd, lb, ton)', 'sf');
+            const to = prompt('To unit (sf, sqyd, in, lf, yd, lb, ton)', 'sqyd');
+            if (!qty || !from || !to) return;
+            const wastePct = Number(prompt('Waste % (0 if none)', '10') || 0);
+            const packSize = Number(prompt('Pack size in the destination unit (0 if none)', '0') || 0);
+            const converted = await send('/api/estimator/convert', { qty, from, to, wastePct, packSize });
+            alert(`${qty} ${from} = ${converted.quantity} ${to}. Purchase quantity: ${converted.purchaseQuantity}${packSize ? ` (${converted.packs} packs)` : ''}.`);
+          }, 'btn-outline-primary'),
+          btn('Area calculator', () => {
+            const length = prompt('Length in feet', '12'), width = prompt('Width in feet', '10');
+            if (length && width && Number(length) > 0 && Number(width) > 0) {
+              general.customItems.push({ name: `Measured area ${length} ft × ${width} ft`, section: 'General', qty: Number(length) * Number(width), unit: 'sf', kind: 'material', unitCost: '', wastePct: 10 });
+              generalRender(); refresh();
+            }
+          }, 'btn-outline-primary')),
+        ...list,
+        ...customCards,
+        !list.length && !customCards.length ? el('div', { class: 'field-empty', text: 'Choose an assembly or add a custom line. Everything here is editable before the estimate is created.' }) : null
+      );
+    };
+    let UNITS_LOCAL = ['ea', 'sf', 'sqyd', 'lf', 'hr', 'day', 'ls', 'mi', 'cy', 'ton', 'gal', 'lb', 'box', 'bag', 'roll', 'sheet', 'board'];
+    api('/api/estimator/general').then(data => { general.catalog = data.assemblies; UNITS_LOCAL = data.units; generalRender(); }).catch(() => {});
     const lgf = {
       stairFlights: field('Flights of stairs to the work area (blank = from floor level)', { type: 'number', inputmode: 'numeric', min: '0', max: '10' }),
       carryFt: field('Carry distance from truck to door (ft)', { type: 'number', inputmode: 'numeric', min: '0', max: '1000', value: '50' }),
@@ -215,8 +280,10 @@
     const lgBox = el('div', {}, el('p', { class: 'small text-muted', text: 'Stairs, long carries, truck rental, debris, cleanup, driving and tolls are priced and added to the crew hours.' }), el('div', { class: 'row' }, ...Object.values(lgf).map(f => el('div', { class: 'col-md-6' }, f.wrap))));
     lgBox.addEventListener('input', () => refresh()); lgBox.addEventListener('change', () => refresh());
     const handymanValues = () => ({ ...lgValues(), jobType: 'handyman', startDate: hm.startDate.ctl.value, city: hm.city.ctl.value, homeYear: hm.homeYear.ctl.value, condo: hm.condo.ctl.checked, tasks: Object.fromEntries(Object.entries(hm.qty).map(([k, c]) => [k, Number(c.value) || 0]).filter(([, n]) => n > 0)) });
+    const generalValues = () => ({ ...lgValues(), jobType: 'general', startDate: startDate.ctl.value, city: w.city.ctl.value, assemblies: general.assemblies.map(row => ({ code: row.code, qty: Number(row.qty), ...(row.laborRate !== '' && { laborRate: Number(row.laborRate) }) })), customItems: general.customItems.map(row => ({ ...row, qty: Number(row.qty), unitCost: Number(row.unitCost || 0), wastePct: Number(row.wastePct || 0) })) });
     const wizardValues = () => {
       if (isHandyman()) return handymanValues();
+      if (isGeneral()) return generalValues();
       const v = { ...lgValues(), startDate: startDate.ctl.value, ...Object.fromEntries(Object.entries(w).map(([k, f]) => [k, f.ctl.value])), ...Object.fromEntries(Object.entries(toggles).filter(([k, f]) => f.ctl.checked || !LAZY.includes(k)).map(([k, f]) => [k, f.ctl.checked])) };
       v.drywall = dp.walls.ctl.value !== 'refresh'; v.fullRemodel = dp.walls.ctl.value === 'studs';
       const fl = dp.floor.ctl.value;
@@ -276,14 +343,30 @@
     const refresh = () => {
       clearTimeout(adviceTimer);
       adviceTimer = setTimeout(act(async () => {
-        const r = await send('/api/estimator/advice', { inputs: wizardValues() });
+        const values = wizardValues();
+        if (values.jobType === 'general' && !values.assemblies?.length && !values.customItems?.some(item => item.name && item.qty > 0 && item.unitCost >= 0)) {
+          liveTotal.textContent = 'Choose an assembly or add a custom line to start pricing this job.';
+          preview.replaceChildren();
+          processBox.replaceChildren();
+          phasesBox.replaceChildren();
+          advisorBox.replaceChildren();
+          insightBox.replaceChildren();
+          return;
+        }
+        const r = await send('/api/estimator/advice', { inputs: values });
         liveTotal.textContent = `Running estimate: ${usd(r.totalCents)} \u00b7 ${r.hours} labor hrs \u00b7 ${r.schedule.days} working days \u00b7 ${r.advisor.readiness.score}% ready`;
         preview.replaceChildren(stat('Estimated price', usd(r.totalCents), 'hero'), stat('Labor hours', String(r.hours)), stat('Crew', `${r.crew} ${r.crew === 1 ? 'person' : 'people'}`), stat('Working days', String(r.schedule.days)), stat('Line items', `${r.lineCount} + ${r.optionalCount} optional`), stat('Contingency', `${r.contingencyPct}%`));
         learned.textContent = r.learnedJobs ? `Learned from ${r.learnedJobs} finished job${r.learnedJobs === 1 ? '' : 's'}.` : '';
         advice.textContent = r.notes.join('\n');
         processBox.replaceChildren(...processRows(r.process));
-        lastAdvice.r = r; advisorBox.replaceChildren(...advisorRows(r.advisor));
-        insightBox.replaceChildren(...insightRows(r.insights).filter(Boolean), ...codeRows(r.codes).filter(Boolean));
+        lastAdvice.r = r;
+        if (r.generic) {
+          advisorBox.replaceChildren(el('h4', { class: 'h6 mt-3', text: `Field readiness ${r.advisor.readiness.score}%` }), el('p', { text: r.insights.summary }));
+          insightBox.replaceChildren(el('h4', { class: 'h6 mt-3', text: 'Review before sending' }), ...r.insights.checks.map(text => el('p', { class: 'mb-1', text: `• ${text}` })));
+        } else {
+          advisorBox.replaceChildren(...advisorRows(r.advisor));
+          insightBox.replaceChildren(...insightRows(r.insights).filter(Boolean), ...codeRows(r.codes).filter(Boolean));
+        }
         phasesBox.replaceChildren(...r.schedule.phases.map(p => el('div', { class: 'est-phase' }, el('span', { text: p.phase }), el('span', { class: 'text-nowrap text-muted', text: p.crew ? `${p.start.slice(5)} \u00b7 ${p.crew} people \u00b7 ${p.hours} hrs` : `${p.start.slice(5)} \u00b7 waiting ${p.days}d` }))));
       }), 400);
     };
@@ -319,14 +402,15 @@
     const tg = (...keys) => keys.map(k => toggles[k].wrap);
     const note = t => el('p', { class: 'est-hint', text: t });
     const sect = t => el('h3', { class: 'est-sect', text: t });
-    const ROOMS = [['full', 'Full bathroom', 'Tub or shower, toilet and vanity'], ['master', 'Primary bathroom', 'Larger room, often a double vanity'], ['hall', 'Hall bathroom', 'Tub and shower combo'], ['half', 'Half bath', 'Toilet and sink, no shower'], ['powder', 'Powder room', 'Small guest bath'], ['handyman', 'Other repairs', 'Handyman and home repair tasks']];
+    const ROOMS = [['full', 'Full bathroom', 'Tub or shower, toilet and vanity'], ['master', 'Primary bathroom', 'Larger room, often a double vanity'], ['hall', 'Hall bathroom', 'Tub and shower combo'], ['half', 'Half bath', 'Toilet and sink, no shower'], ['powder', 'Powder room', 'Small guest bath'], ['handyman', 'Home repairs', 'Handyman tasks and small repairs'], ['general', 'Any construction job', 'Build from assemblies and custom material or labor lines']];
     const roomCards = () => el('div', { class: 'est-choices', role: 'group', 'aria-label': 'Which room' }, ROOMS.map(([v, t, d]) => {
-      const on = v === 'handyman' ? isHandyman() : !isHandyman() && w.bathType.ctl.value === v;
+      const on = v === 'general' ? isGeneral() : v === 'handyman' ? isHandyman() : !isHandyman() && !isGeneral() && w.bathType.ctl.value === v;
       return el('button', { type: 'button', class: `est-choice${on ? ' on' : ''}`, 'aria-pressed': on ? 'true' : 'false', onclick: () => {
         const was = isHandyman();
-        if (v !== 'handyman') w.bathType.ctl.value = v;
-        jobType.ctl.value = v === 'handyman' ? 'handyman' : 'bathroom';
-        if (was !== isHandyman() || v === 'handyman') title.ctl.value = isHandyman() ? 'Handyman and home repair' : `${t} remodel`; else title.ctl.value = `${t} remodel`;
+        if (!['handyman', 'general'].includes(v)) w.bathType.ctl.value = v;
+        jobType.ctl.value = ['handyman', 'general'].includes(v) ? v : 'bathroom';
+        if (isGeneral()) title.ctl.value = 'General construction estimate';
+        else if (was !== isHandyman() || v === 'handyman') title.ctl.value = isHandyman() ? 'Handyman and home repair' : `${t} remodel`; else title.ctl.value = `${t} remodel`;
         renderStep(); refresh();
       } }, el('strong', { text: t }), el('span', { text: d }));
     }));
@@ -334,6 +418,7 @@
     const hasShower = () => wet() && w.shower.ctl.value !== 'none';
     const stages = {
       room: () => [roomCards(), el('details', { class: 'est-more' }, el('summary', { text: 'Have photos? Let the AI read the room (optional)' }), note('Take 1 to 4 photos. The AI fills in the questions that follow and flags hidden risks. Always check its answers and measure on site.'), photos, consent.wrap, analyzeBtn, findings)],
+      general: () => [note('Use reusable assemblies for common work, or add any material, labor, equipment, subcontractor or other cost. Add each room or area as a separate section.'), generalBox],
       size: () => [note('Measure the room wall to wall. The estimator uses these for flooring, wall area, paint, demo and debris.'), grid([w.length, w.width, w.ceilingHeight]), w.floorSf.wrap],
       details: () => [note('Now the other sizes in the room. Leave a box blank and the estimator works it out from the room size.'),
         ...(hasShower() ? [sect('Shower or tub'), grid([w.showerLength, w.showerWidth, w.wallTileSf])] : []), sect('Walls and openings'), grid([w.windowCount, w.wainscotSf]), ...(wet() ? [sect('Vanity'), grid([w.vanityType, w.vanities])] : [])],
@@ -348,7 +433,9 @@
       access: () => [lgBox],
       review: () => [resultsCard, el('div', { class: 'est-card est-final' }, quick.wrap, create)]
     };
-    const stepDefs = () => isHandyman() ? [
+    const stepDefs = () => isGeneral() ? [
+      ['Project', 'What kind of job are we pricing?', 'room'], ['Work', 'Build the estimate from assemblies and field costs', 'general'], ['Site', 'How will the crew access and service the job?', 'site'], ['Customer', 'Who is this estimate for?', 'customer'], ['Review', 'Review the estimate', 'review']
+    ] : isHandyman() ? [
       ['Room', 'Which room is the work in?', 'room'], ['Tasks', 'Which repairs does the job include?', 'tasks'], ['Site', 'How will the crew get to and work at the site?', 'access'], ['Customer', 'Who is this estimate for?', 'customer'], ['Review', 'Review your estimate', 'review']
     ] : [
       ['Room', 'Which room are we working on?', 'room'], ['Size', 'How big is the room?', 'size'], ['Details', 'What are the other sizes in the room?', 'details'], ['Updates', 'What are we updating?', 'updates'], ['How far in', 'How far in do we have to go?', 'depth'],
@@ -373,7 +460,7 @@
     }
     // Draft, warnings, compare, copy, print
     const DRAFT = 'bbs-estimate-draft', draftCtl = { ...Object.fromEntries(Object.entries(w).map(([k, v]) => [`w.${k}`, v.ctl])), ...Object.fromEntries(Object.entries(toggles).map(([k, v]) => [`t.${k}`, v.ctl])), ...Object.fromEntries(Object.entries(dp).map(([k, v]) => [`d.${k}`, v.ctl])), title: title.ctl, start: startDate.ctl };
-    const saveDraft = () => { try { localStorage.setItem(DRAFT, JSON.stringify({ at: Date.now(), cur, v: Object.fromEntries(Object.entries(draftCtl).map(([k, c]) => [k, c.type === 'checkbox' ? c.checked : c.value])) })); } catch { /* storage unavailable */ } };
+    const saveDraft = () => { try { localStorage.setItem(DRAFT, JSON.stringify({ at: Date.now(), cur, jobType: jobType.ctl.value, assemblies: general.assemblies, customItems: general.customItems, v: Object.fromEntries(Object.entries(draftCtl).map(([k, c]) => [k, c.type === 'checkbox' ? c.checked : c.value])) })); } catch { /* storage unavailable */ } };
     const warnBox = el('div', { class: 'est-warns', role: 'status' }), drafted = el('div', { class: 'est-callout d-none' });
     const warnings = () => {
       const n = k => Number(w[k].ctl.value), out = [], L = n('length'), W = n('width'), H = n('ceilingHeight');
@@ -389,7 +476,11 @@
     try {
       const d = JSON.parse(localStorage.getItem(DRAFT) || 'null');
       if (d && d.v && Date.now() - d.at < 7 * 864e5) {
+        if (['bathroom', 'handyman', 'general'].includes(d.jobType)) jobType.ctl.value = d.jobType;
+        if (Array.isArray(d.assemblies)) general.assemblies = d.assemblies;
+        if (Array.isArray(d.customItems)) general.customItems = d.customItems;
         for (const [k, v] of Object.entries(d.v)) { const c = draftCtl[k]; if (c) { if (c.type === 'checkbox') c.checked = !!v; else c.value = v; } }
+        generalRender();
         cur = Math.min(d.cur || 0, 3);
         drafted.classList.remove('d-none'); drafted.append(`Resumed your draft from ${new Date(d.at).toLocaleString()}. `, el('button', { type: 'button', class: 'btn btn-sm btn-outline-secondary', text: 'Start over', onclick: reset }));
       }
@@ -466,7 +557,43 @@
       await send(base, { title: d.title.ctl.value, scope: d.scope.ctl.value, exclusions: d.exclusions.ctl.value, terms: d.terms.ctl.value, internalNotes: d.notes.ctl.value, display: d.display.ctl.value, validUntil: d.validUntil.ctl.value || null, ...Object.fromEntries(Object.entries(pricing).map(([k, v]) => [k, Number(v.ctl.value || 0)])) });
       notice('success', 'Saved.'); await refresh();
     }, 'btn-primary');
-    const detailsCard = editable ? card('Details', d.title.wrap, d.scope.wrap, d.exclusions.wrap, d.terms.wrap, d.notes.wrap, d.display.wrap, d.validUntil.wrap, admin ? el('div', { class: 'row' }, ...Object.values(pricing).map(f => el('div', { class: 'col-6' }, f.wrap))) : null, saveDetails) : card('Details', el('p', { class: 'pre-wrap mb-0', text: e.scope || 'No scope written.' }));
+    const dictation = 'SpeechRecognition' in window || 'webkitSpeechRecognition' in window ? (() => {
+      const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+      return btn('Dictate scope note', async () => {
+        const recognition = new Recognition();
+        recognition.lang = 'en-US';
+        recognition.interimResults = false;
+        recognition.maxAlternatives = 1;
+        notice('secondary', 'Listening… describe the scope, conditions and exclusions.');
+        const transcript = await new Promise((resolve, reject) => {
+          recognition.onresult = event => resolve(event.results[0][0].transcript);
+          recognition.onerror = event => reject(new Error(`Voice note failed: ${event.error}`));
+          recognition.onend = () => setTimeout(() => reject(new Error('No speech was captured.')), 250);
+          recognition.start();
+        });
+        d.scope.ctl.value = `${d.scope.ctl.value}${d.scope.ctl.value ? '\n\n' : ''}${transcript}`;
+        notice('success', 'Draft voice note added to the scope. Review it before saving.');
+      }, 'btn-outline-primary');
+    })() : null;
+    const detailsCard = editable
+      ? card('Details', d.title.wrap, d.scope.wrap, dictation, d.exclusions.wrap, d.terms.wrap, d.notes.wrap, d.display.wrap, d.validUntil.wrap, admin ? el('div', { class: 'row' }, ...Object.values(pricing).map(f => el('div', { class: 'col-6' }, f.wrap))) : null, saveDetails)
+      : card('Details', el('p', { class: 'pre-wrap mb-0', text: e.scope || 'No scope written.' }));
+    const fieldPhotos = data.attachments || [];
+    const photoCaption = field('Photo note / area', { maxlength: 500, placeholder: 'e.g. Kitchen wall has old water damage' });
+    const photoInput = el('input', { class: 'form-control form-control-lg', type: 'file', accept: 'image/jpeg,image/png,image/webp', capture: 'environment' });
+    const fieldCard = editable || fieldPhotos.length ? card('Field photos and site notes',
+      fieldPhotos.length ? el('div', { class: 'field-photo-grid' }, ...fieldPhotos.map(photo => el('figure', { class: 'field-photo' },
+        el('a', { href: photo.url, target: '_blank', rel: 'noopener noreferrer' }, el('img', { src: photo.url, alt: photo.caption || photo.name || 'Estimate field photo', loading: 'lazy' })),
+        photo.caption ? el('figcaption', { text: photo.caption }) : null))) : null,
+      editable ? el('div', { class: 'field-photo-upload' }, photoInput, photoCaption.wrap, btn('Add field photo', async () => {
+        const file = photoInput.files[0]; if (!file) throw new Error('Choose a photo from your phone first.');
+        const response = await fetch(`${base}/attachments`, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/octet-stream', 'X-Filename': encodeURIComponent(file.name), 'X-Caption': encodeURIComponent(photoCaption.ctl.value) }, body: file });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(result.error || 'Could not upload the photo.');
+        notice('success', 'Field photo saved to this estimate.'); await refresh();
+      }, 'btn-primary')) : null,
+      el('p', { class: 'small text-muted mt-2 mb-0', text: 'Keep site photos private to staff. Do not photograph people, faces or documents unless needed for the estimate.' })
+    ) : null;
 
     // Totals
     const row = (label, value, cls = '') => el('div', { class: `d-flex justify-content-between py-1 ${cls}` }, el('span', { text: label }), el('span', { text: value }));
@@ -565,7 +692,7 @@
       el('p', { class: 'text-muted', text: `${data.customer ? `${data.customer.name}${data.customer.phone ? ` \u00b7 ${data.customer.phone}` : ''}${data.customer.address ? ` \u00b7 ${data.customer.address}` : ''}` : 'No customer attached'}${e.signedAt ? ` \u00b7 signed ${day(e.signedAt)}` : ''}` }),
       e.status === 'accepted' ? el('div', { class: 'alert alert-info', text: 'This estimate is signed and locked. Use a change order for scope changes.' }) : null,
       !data.customer && editable ? customerAttach(base, refresh) : null,
-      totalsCard, ...(secCards.length ? secCards : [el('p', { class: 'text-muted', text: 'No line items yet. Add some below or re-run the quick estimator.' })]), adders, regen, permitsCard, toolsCard, outcomeCard, detailsCard, paymentsCard, docsCard,
+      totalsCard, ...(secCards.length ? secCards : [el('p', { class: 'text-muted', text: 'No line items yet. Add some below or re-run the quick estimator.' })]), adders, fieldCard, regen, permitsCard, toolsCard, outcomeCard, detailsCard, paymentsCard, docsCard,
       el('div', { class: 'd-flex flex-wrap gap-2 mb-4' }, ...flow));
   }
 
@@ -639,7 +766,7 @@
   // ---------- Defaults (admin)
   async function defaults() {
     const { settings } = await api('/api/estimator/bootstrap');
-    const f = { overhead_pct: field('Overhead % (advisor)', { type: 'number', step: '0.1', min: '0', value: settings.overhead_pct }), target_margin_pct: field('Target margin % (advisor)', { type: 'number', step: '0.1', min: '0', value: settings.target_margin_pct }), min_margin_pct: field('Minimum margin % / walk-away (advisor)', { type: 'number', step: '0.1', min: '0', value: settings.min_margin_pct }), finance_apr: field('Financing example APR %', { type: 'number', step: '0.01', min: '0', value: settings.finance_apr }), water_cost_per_1000gal: field('Water and sewer $ per 1,000 gal', { type: 'number', step: '0.01', min: '0', value: settings.water_cost_per_1000gal }), kwh_cost: field('Electricity $ per kWh', { type: 'number', step: '0.01', min: '0', value: settings.kwh_cost }), markup_pct: field('Default markup %', { type: 'number', step: '0.1', min: '0', value: settings.markup_pct }), tax_pct: field('Sales tax % on materials', { type: 'number', step: '0.01', min: '0', value: settings.tax_pct }), contingency_pct: field('Contingency %', { type: 'number', step: '0.1', min: '0', value: settings.contingency_pct }), deposit_pct: field('Deposit %', { type: 'number', step: '1', min: '0', value: settings.deposit_pct }), region_factor_pct: field('Local labor rate factor % (100 = price book)', { type: 'number', step: '1', min: '50', max: '200', value: settings.region_factor_pct || '100' }), handyman_rate: field('Handyman rate ($/hr)', { type: 'number', step: '1', min: '20', max: '400', value: settings.handyman_rate || '75' }), licensed_rate: field('Licensed plumber/electrician rate ($/hr)', { type: 'number', step: '1', min: '40', max: '500', value: settings.licensed_rate || '125' }), handyman_min_hours: field('Minimum service visit (hours)', { type: 'number', step: '0.5', min: '0', max: '8', value: settings.handyman_min_hours || '2' }), weekend_premium_pct: field('Saturday premium % (when Saturday work is on)', { type: 'number', step: '1', min: '0', max: '100', value: settings.weekend_premium_pct || '0' }), work_start: field('Work day starts (24-hour)', { type: 'time', value: settings.work_start || '08:00' }), work_end: field('Work day ends (24-hour)', { type: 'time', value: settings.work_end || '16:30' }), lunch_min: field('Unpaid lunch (minutes)', { type: 'number', step: '5', min: '0', value: settings.lunch_min || '30' }), break_min: field('Paid breaks per day (minutes)', { type: 'number', step: '5', min: '0', value: settings.break_min || '30' }), work_saturday: select('Weekend work', [['0', 'Monday to Friday only'], ['1', 'Include Saturdays']], settings.work_saturday || '0'), valid_days: field('Estimate valid for (days)', { type: 'number', step: '1', min: '1', value: settings.valid_days }), exclusions: field('Standard exclusions', { rows: 4 }, 'textarea'), terms: field('Standard terms', { rows: 6 }, 'textarea') };
+    const f = { overhead_pct: field('Overhead % (advisor)', { type: 'number', step: '0.1', min: '0', value: settings.overhead_pct }), target_margin_pct: field('Target margin % (advisor)', { type: 'number', step: '0.1', min: '0', value: settings.target_margin_pct }), min_margin_pct: field('Minimum margin % / walk-away (advisor)', { type: 'number', step: '0.1', min: '0', value: settings.min_margin_pct }), finance_apr: field('Financing example APR %', { type: 'number', step: '0.01', min: '0', value: settings.finance_apr }), water_cost_per_1000gal: field('Water and sewer $ per 1,000 gal', { type: 'number', step: '0.01', min: '0', value: settings.water_cost_per_1000gal }), kwh_cost: field('Electricity $ per kWh', { type: 'number', step: '0.01', min: '0', value: settings.kwh_cost }), markup_pct: field('Default markup %', { type: 'number', step: '0.1', min: '0', value: settings.markup_pct }), tax_pct: field('Sales tax % on materials', { type: 'number', step: '0.01', min: '0', value: settings.tax_pct }), contingency_pct: field('Contingency %', { type: 'number', step: '0.1', min: '0', value: settings.contingency_pct }), deposit_pct: field('Deposit %', { type: 'number', step: '1', min: '0', value: settings.deposit_pct }), region_factor_pct: field('Local labor rate factor % (100 = price book)', { type: 'number', step: '1', min: '50', max: '200', value: settings.region_factor_pct || '100' }), handyman_rate: field('Handyman rate ($/hr)', { type: 'number', step: '1', min: '20', max: '400', value: settings.handyman_rate || '75' }),     licensed_rate: field('Licensed plumber/electrician rate ($/hr)', { type: 'number', step: '1', min: '40', max: '500', value: settings.licensed_rate || '125' }), labor_burden_pct: field('Labor burden % (tax, insurance, benefits)', { type: 'number', step: '0.5', min: '0', max: '150', value: settings.labor_burden_pct || '35' }), handyman_min_hours: field('Minimum service visit (hours)', { type: 'number', step: '0.5', min: '0', max: '8', value: settings.handyman_min_hours || '2' }), weekend_premium_pct: field('Saturday premium % (when Saturday work is on)', { type: 'number', step: '1', min: '0', max: '100', value: settings.weekend_premium_pct || '0' }), work_start: field('Work day starts (24-hour)', { type: 'time', value: settings.work_start || '08:00' }), work_end: field('Work day ends (24-hour)', { type: 'time', value: settings.work_end || '16:30' }), lunch_min: field('Unpaid lunch (minutes)', { type: 'number', step: '5', min: '0', value: settings.lunch_min || '30' }), break_min: field('Paid breaks per day (minutes)', { type: 'number', step: '5', min: '0', value: settings.break_min || '30' }), work_saturday: select('Weekend work', [['0', 'Monday to Friday only'], ['1', 'Include Saturdays']], settings.work_saturday || '0'), valid_days: field('Estimate valid for (days)', { type: 'number', step: '1', min: '1', value: settings.valid_days }), exclusions: field('Standard exclusions', { rows: 4 }, 'textarea'), terms: field('Standard terms', { rows: 6 }, 'textarea') };
     f.exclusions.ctl.value = settings.exclusions || ''; f.terms.ctl.value = settings.terms || '';
     page('settings', card('Defaults for new estimates', ...Object.values(f).map(x => x.wrap), btn('Save defaults', async () => { await send('/api/estimator/settings', Object.fromEntries(Object.entries(f).map(([k, v]) => [k, v.ctl.value]))); boot_ = await api('/api/estimator/bootstrap'); notice('success', 'Saved. New estimates use these values.'); }, 'btn-primary')));
   }

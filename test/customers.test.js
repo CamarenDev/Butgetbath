@@ -31,6 +31,9 @@ test('admin customer accounts: records, files, history and email', async () => {
     assert.equal(created.res.status, 201);
     const id = created.data.id;
     assert.equal((await call('POST', '/api/admin/customers', { name: 'Dup', email: 'PAT@example.com' })).res.status, 409);
+    const duplicateRace = await Promise.all(Array.from({ length: 4 }, (_, i) => call('POST', '/api/admin/customers', { name: `Race ${i}`, email: 'race@example.com' })));
+    assert.equal(duplicateRace.filter(r => r.res.status === 201).length, 1);
+    assert.equal(duplicateRace.filter(r => r.res.status === 409).length, 3);
 
     const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(40, 1)]);
     const up = await call('POST', `/api/admin/customers/${id}/files`, png, { 'X-Filename': 'bath.png', 'X-Category': 'photo' });

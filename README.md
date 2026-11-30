@@ -5,7 +5,7 @@ Lead-generation website for Budget Bath Solutions (bathroom remodeling and tile 
 - Free customer accounts: email verification, photo and video uploads (photos up to 8 MB, MP4/MOV/WebM videos up to 100 MB, 10 files per request) with per-file comments, and a threaded request (ticket) system with categories, priorities, a progress stepper, upcoming appointments, a staff inbox (search, sort, filters), internal notes, email notifications and email replies. Email is sent with Resend.
 - Landing page built for booking: an above-the-fold estimate form (preferred day and time), FAQ with schema markup and local business schema.
 
-Requires Node 24 or newer. From a clean checkout:
+Requires Node 26 LTS or newer. From a clean checkout:
 
 ```
 npm ci
