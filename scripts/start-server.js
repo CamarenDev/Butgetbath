@@ -18,8 +18,23 @@ function requestHealth(config, timeoutMs = 5000) {
   const host = ['0.0.0.0', '::', ''].includes(config.host) ? '127.0.0.1' : config.host;
   return new Promise((resolve, reject) => {
     const request = http.get({ hostname: host, port: config.port, path: '/healthz', timeout: timeoutMs, headers: { Connection: 'close' } }, response => {
-      response.resume();
-      response.on('end', () => response.statusCode === 200 ? resolve() : reject(new Error(`Health endpoint returned ${response.statusCode}`)));
+      const chunks = [];
+      let bytes = 0;
+      response.on('data', chunk => {
+        bytes += chunk.length;
+        if (bytes <= 4096) chunks.push(chunk);
+        else request.destroy(new Error('Health endpoint response was unexpectedly large'));
+      });
+      response.on('end', () => {
+        if (response.statusCode !== 200) return reject(new Error(`Health endpoint returned ${response.statusCode}`));
+        try {
+          const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+          if (body.status !== 'ok') return reject(new Error('Health endpoint returned an unhealthy payload'));
+          resolve();
+        } catch (error) {
+          reject(new Error(`Health endpoint returned invalid JSON: ${error.message}`));
+        }
+      });
     });
     request.on('timeout', () => request.destroy(new Error(`Health check timed out after ${timeoutMs}ms`)));
     request.on('error', reject);
