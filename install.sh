@@ -181,7 +181,8 @@ else
 step "Installing system packages"
 if [ -n "$(dpkg --audit 2>/dev/null)" ]; then
   warn "dpkg has half-configured packages; repairing them before this installation."
-  apt-get -y -o DPkg::Lock::Timeout=120 --fix-broken install >/tmp/budgetbath-apt-repair.log 2>&1 ||
+  dpkg --configure -a >/tmp/budgetbath-apt-repair.log 2>&1 || true
+  apt-get -y -o DPkg::Lock::Timeout=120 --fix-broken install >>/tmp/budgetbath-apt-repair.log 2>&1 ||
     die "System package repair failed. Review /tmp/budgetbath-apt-repair.log and fix the named package/repository, then re-run; package scripts were not bypassed."
   dpkg --configure -a >>/tmp/budgetbath-apt-repair.log 2>&1 ||
     die "dpkg still reports configuration errors. Review /tmp/budgetbath-apt-repair.log and re-run."
