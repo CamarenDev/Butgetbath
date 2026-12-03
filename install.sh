@@ -339,7 +339,11 @@ if [ "$WITH_NGINX" -eq 1 ]; then
   set_env HOST 127.0.0.1
   set_env TRUST_PROXY 1
 else
-  set_env HOST 0.0.0.0
+  if [[ "$SERVER_IP" == *:* ]]; then
+    set_env HOST ::
+  else
+    set_env HOST 0.0.0.0
+  fi
   set_env TRUST_PROXY 0
 fi
 chown root:"$APP_USER" "$ENV_FILE"; chmod 0640 "$ENV_FILE"
