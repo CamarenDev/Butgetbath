@@ -472,13 +472,57 @@ if [ "$WITH_NGINX" -eq 1 ]; then
   step "Configuring nginx"
   SERVER_NAME="${DOMAIN:-_}"
   [ -n "$DOMAIN" ] && SERVER_NAME="$DOMAIN www.$DOMAIN"
+  ACME_ROOT=/var/www/budgetbath-acme
+  install -d -m 0755 "$ACME_ROOT"
   write_nginx_vhost() {
-    cat > "/etc/nginx/sites-available/$APP_NAME" <<EOF
+    local with_tls=${1:-0}
+    {
+      cat <<EOF
 server {
     listen 80;
     listen [::]:80;
     server_name $SERVER_NAME;
     client_max_body_size 40m;
+
+    location ^~ /.well-known/acme-challenge/ {
+        root $ACME_ROOT;
+        default_type text/plain;
+        try_files \$uri =404;
+    }
+
+    location / {
+EOF
+      if [ "$with_tls" -eq 1 ]; then
+        cat <<'EOF'
+        return 301 https://$host$request_uri;
+EOF
+      else
+        cat <<EOF
+        proxy_pass http://127.0.0.1:$PORT;
+        proxy_http_version 1.1;
+        proxy_set_header Host \$host;
+        proxy_set_header X-Real-IP \$remote_addr;
+        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto \$scheme;
+        proxy_read_timeout 90s;
+EOF
+      fi
+      cat <<'EOF'
+    }
+}
+EOF
+      if [ "$with_tls" -eq 1 ]; then
+        cat <<EOF
+
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    server_name $SERVER_NAME;
+    client_max_body_size 40m;
+
+    ssl_certificate /etc/letsencrypt/live/$DOMAIN/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/$DOMAIN/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
 
     location / {
         proxy_pass http://127.0.0.1:$PORT;
@@ -491,23 +535,51 @@ server {
     }
 }
 EOF
+      fi
+    } > "/etc/nginx/sites-available/$APP_NAME"
   }
   # Other vhosts (e.g. CloudPanel's own) that claim the same domain or the default site would
   # shadow ours or fail on duplicate listeners, so they are moved aside (backed up, never deleted).
   if [ -n "$DOMAIN" ]; then
     BACKUP_DIR="/root/nginx-vhost-backup-$(date +%Y%m%d%H%M%S)"
-    for dir in /etc/nginx/sites-enabled /etc/nginx/conf.d; do
-      [ -d "$dir" ] || continue
-      for f in "$dir"/*; do
-        [ -e "$f" ] || [ -L "$f" ] || continue
-        [ "$(basename "$f")" = "$APP_NAME" ] && continue
-        if grep -qE "^[[:space:]]*server_name[^;]*[[:space:]](www\.)?${DOMAIN//./\\.}[[:space:];]" "$f" 2>/dev/null; then
-          install -d -m 0700 "$BACKUP_DIR"
-          mv "$f" "$BACKUP_DIR/"
-          warn "Moved conflicting nginx vhost $f to $BACKUP_DIR (restore it to undo)."
-        fi
+    ACTIVE_NGINX="$(mktemp)"
+    nginx -T >"$ACTIVE_NGINX" 2>/dev/null || true
+    CONFLICTS="$(awk -v domain="${DOMAIN//./\\.}" '
+      /^# configuration file / {
+        if (file != "" && body ~ ("server_name[^;]*" domain "([[:space:];]|$)")) print file
+        file=$0
+        sub(/^# configuration file /, "", file)
+        sub(/:$/, "", file)
+        body=""
+        next
+      }
+      { body=body "\n" $0 }
+      END {
+        if (file != "" && body ~ ("server_name[^;]*" domain "([[:space:];]|$)")) print file
+      }
+    ' "$ACTIVE_NGINX" | sort -u)"
+    rm -f "$ACTIVE_NGINX"
+    if [ -z "$CONFLICTS" ]; then
+      for dir in /etc/nginx/sites-enabled /etc/nginx/conf.d; do
+        [ -d "$dir" ] || continue
+        while IFS= read -r f; do
+          [ -e "$f" ] || [ -L "$f" ] || continue
+          [ "$(basename "$f")" = "$APP_NAME" ] && continue
+          grep -qE "^[[:space:]]*server_name[^;]*${DOMAIN//./\\.}([[:space:];]|$)" "$f" 2>/dev/null &&
+            CONFLICTS="${CONFLICTS}${CONFLICTS:+$'\n'}$f"
+        done < <(find "$dir" \( -type f -o -type l \) -print 2>/dev/null)
       done
-    done
+    fi
+    while IFS= read -r f; do
+      [ -n "$f" ] || continue
+      [ -e "$f" ] || [ -L "$f" ] || continue
+      if [ "$f" = "/etc/nginx/sites-available/$APP_NAME" ] || [ "$f" = "/etc/nginx/sites-enabled/$APP_NAME" ]; then continue; fi
+      relative="${f#/}"
+      install -d -m 0700 "$BACKUP_DIR/$(dirname "$relative")"
+      mv "$f" "$BACKUP_DIR/$relative"
+      printf '# Budget Bath disabled conflicting domain vhost: original saved in %s/%s\n' "$BACKUP_DIR" "$relative" >"$f"
+      warn "Moved conflicting nginx vhost $f to $BACKUP_DIR/$relative (restore it to undo)."
+    done <<<"$CONFLICTS"
   fi
   write_nginx_vhost
   ln -sf "/etc/nginx/sites-available/$APP_NAME" "/etc/nginx/sites-enabled/$APP_NAME"
@@ -519,19 +591,55 @@ EOF
     ss -tlnp 2>/dev/null | grep -E ':(80|443)\s' >&2 || true
     die "nginx failed to start; stop whatever else listens on port 80/443 (shown above) and re-run."
   fi
+  if [ -n "$DOMAIN" ]; then
+    ACME_CHALLENGE_DIR="$ACME_ROOT/.well-known/acme-challenge"
+    ACME_PROBE="budgetbath-$(date +%s)-$$"
+    install -d -m 0755 "$ACME_CHALLENGE_DIR"
+    printf '%s' "$ACME_PROBE" >"$ACME_CHALLENGE_DIR/$ACME_PROBE"
+    if [ "$(curl -fsS --max-time 10 -H "Host: $DOMAIN" "http://127.0.0.1/.well-known/acme-challenge/$ACME_PROBE" 2>/dev/null || true)" != "$ACME_PROBE" ]; then
+      rm -f "$ACME_CHALLENGE_DIR/$ACME_PROBE"
+      nginx -T 2>&1 | grep -E -B2 -A8 "server_name|budgetbathsolutions\\.com" >&2 || true
+      die "The active nginx configuration is not serving Let's Encrypt challenges for $DOMAIN. No certificate attempt was made; inspect the server_name blocks above."
+    fi
+    rm -f "$ACME_CHALLENGE_DIR/$ACME_PROBE"
+    ok "nginx serves Let's Encrypt challenges for $DOMAIN"
+  fi
   ok "nginx proxies port 80 to the app"
 fi
 
 HTTPS_OK=0
 if [ "$WITH_SSL" -eq 1 ]; then
   step "Getting a free HTTPS certificate"
-  CERT_ARGS=(--nginx --non-interactive --agree-tos --redirect -d "$DOMAIN")
+  CERT_EXISTED=0
+  [ -e "/etc/letsencrypt/renewal/$DOMAIN.conf" ] && CERT_EXISTED=1
+  CERT_ARGS=(certonly --cert-name "$DOMAIN" --webroot -w "$ACME_ROOT" --non-interactive --agree-tos --keep-until-expiring -d "$DOMAIN")
   if [ -n "$LE_EMAIL" ]; then CERT_ARGS+=(-m "$LE_EMAIL"); else CERT_ARGS+=(--register-unsafely-without-email); fi
   getent hosts "www.$DOMAIN" >/dev/null 2>&1 && CERT_ARGS+=(-d "www.$DOMAIN")
   if certbot "${CERT_ARGS[@]}" >/tmp/certbot-install.log 2>&1; then
-    HTTPS_OK=1; ok "HTTPS enabled for $DOMAIN (renews automatically)"
+    if [ "$CERT_EXISTED" -eq 1 ] &&
+      ! certbot reconfigure --cert-name "$DOMAIN" --webroot -w "$ACME_ROOT" --non-interactive >>/tmp/certbot-install.log 2>&1; then
+      cat /tmp/certbot-install.log >&2
+      die "The certificate exists, but Certbot could not update its renewal configuration to use the installer-managed webroot."
+    fi
+    write_nginx_vhost 1
+    if nginx -t >/dev/null 2>&1 && { systemctl reload nginx 2>/dev/null || systemctl restart nginx; }; then
+      install -d -m 0755 /etc/letsencrypt/renewal-hooks/deploy
+      cat > /etc/letsencrypt/renewal-hooks/deploy/budgetbath-nginx <<'HOOK'
+#!/bin/sh
+systemctl reload nginx
+HOOK
+      chmod 0755 /etc/letsencrypt/renewal-hooks/deploy/budgetbath-nginx
+      HTTPS_OK=1; ok "HTTPS enabled for $DOMAIN (renews automatically)"
+    else
+      warn "The certificate was created, but nginx rejected the HTTPS configuration. Restoring HTTP while keeping the certificate for the next repair."
+      nginx -t >&2 || true
+      write_nginx_vhost
+      nginx -t >/dev/null 2>&1 || { nginx -t; die "Could not restore the HTTP nginx configuration after the TLS configuration failed."; }
+      systemctl reload nginx 2>/dev/null || systemctl restart nginx
+      set_env SITE_URL "http://$DOMAIN"; systemctl restart "$SERVICE"; SITE_URL="http://$DOMAIN"
+    fi
   else
-    warn "Could not get a certificate. Make sure $DOMAIN points at this server's IP and port 80 is open, then run: sudo certbot --nginx -d $DOMAIN  (log: /tmp/certbot-install.log)"
+    warn "Could not get a certificate. Make sure $DOMAIN points at this server's IP and port 80 is open, then run: sudo ./install.sh --repair --yes  (log: /tmp/certbot-install.log)"
     tail -25 /tmp/certbot-install.log >&2 || true
     write_nginx_vhost
     nginx -t >/dev/null 2>&1 || { nginx -t; die "Could not restore the HTTP nginx configuration after the certificate attempt."; }
@@ -632,7 +740,7 @@ fi
 # ---------------------------------------------------------------- summary
 echo
 if [ "$FAILS" -gt 0 ]; then
-  printf '%s✖ %s check(s) failed.%s The installer will not claim the site is live. See: journalctl -u %s -n 80 --no-pager; nginx: journalctl -u nginx -n 80 --no-pager\n' "$R" "$FAILS" "$N" "$SERVICE"
+  printf '%s✖ %s check(s) failed.%s The installer will not claim the site is live. See: journalctl -u %s -n 80 --no-pager; journalctl -u nginx -n 80 --no-pager\n' "$R" "$FAILS" "$N" "$SERVICE"
   exit 1
 fi
 if [[ "$SITE_URL" == *"YOUR_SERVER_IP"* ]]; then
