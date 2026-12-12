@@ -54,6 +54,7 @@
   };
   const send = (url, body) => api(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
   const usd = c => `$${((c || 0) / 100).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const usdRound = c => `$${Math.round((c || 0) / 100).toLocaleString()}`;
   const day = v => v ? new Date(/^\d{4}-\d{2}-\d{2}$/.test(v) ? `${v}T12:00:00` : v).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }) : '';
   const COLORS = { draft: 'secondary', sent: 'primary', accepted: 'success', declined: 'danger', void: 'dark' };
   const badge = s => el('span', { class: `est-pill est-pill-${COLORS[s] ? s : 'draft'}`, text: s });
@@ -455,7 +456,7 @@
       liveTotal.textContent = `Running estimate: ${usd(r.totalCents)} \u00b7 ~${usd(monthlyPay(r.totalCents))}/mo est. \u00b7 ${r.hours} labor hrs \u00b7 ${r.schedule.days} working days \u00b7 ${r.advisor.readiness.score}% ready`;
       const estMo = monthlyPay(r.totalCents);
       setKids(preview, stat('Estimated price', usd(r.totalCents), 'hero'),
-        estMo ? stat('Est. financing (84 mo)', `~${usd(estMo)}/mo`) : null,
+        estMo ? stat('Est. financing (84 mo)', `~${usdRound(estMo)}/mo`) : null,
         stat('Deposit to schedule', usd(r.depositCents)),
         stat('Working days', String(r.schedule.days)),
         stat('Crew', `${r.crew} ${r.crew === 1 ? 'person' : 'people'}`),
@@ -472,7 +473,7 @@
             return el('div', { class: `est-tier-card${active ? ' active' : ''}` },
               el('div', { class: 'd-flex justify-content-between align-items-center' }, el('strong', { text: tTitle }), active ? el('span', { class: 'badge text-bg-primary', text: 'Selected' }) : null),
               el('div', { class: 'est-tier-price', text: usd(opt.totalCents) }),
-              el('div', { class: 'small text-muted', text: `${tDesc} \u00b7 ${opt.days}d \u00b7 deposit ${usd(opt.depositCents)}${mo ? ` \u00b7 ~${usd(mo)}/mo` : ''}` }),
+              el('div', { class: 'small text-muted', text: `${tDesc} \u00b7 ${opt.days}d \u00b7 deposit ${usd(opt.depositCents)}${mo ? ` \u00b7 ~${usdRound(mo)}/mo` : ''}` }),
               !clientView && opt.marginPct != null ? el('div', { class: 'small text-success fw-semibold', text: `Est. net profit ${usd(opt.profitCents)} (${opt.marginPct}%)` }) : null,
               !active ? btn(`Switch to ${opt.tier}`, () => { w.tier.ctl.value = opt.tier; saveDraft(); refresh(); }, 'btn-sm btn-outline-primary mt-auto') : null);
           })));
