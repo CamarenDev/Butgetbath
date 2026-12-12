@@ -17,7 +17,7 @@
   const downloadBlob = (blob, filename) => {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
-    a.href = url; a.download = filename; a.style.display = 'none';
+    a.href = url; a.download = filename; a.className = 'd-none';
     document.body.append(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 60000);
   };
@@ -390,10 +390,16 @@
       if (fl === 'over') v.demo = v.demo && dp.walls.ctl.value !== 'refresh';
       return v;
     };
-    const advice = el('div', { class: 'small pre-wrap' }), phasesBox = el('div', { class: 'small mt-3' }), processBox = el('div', { class: 'small mt-3' }), preview = el('div', { class: 'est-stats est-stats-2 mb-3' });
-    let adviceTimer;
+    const advice = el('div', { class: 'small pre-wrap' }), phasesBox = el('div', { class: 'small mt-3' }), processBox = el('div', { class: 'small mt-3' }), preview = el('div', { class: 'est-stats est-stats-2 mb-3' }), driversBox = el('div', { class: 'est-drivers' });
+    let adviceTimer, clientView = false;
     const learned = el('p', { class: 'small text-muted' });
     const insightBox = el('div', { class: 'small mt-3' });
+    const monthlyPay = (cents, months = 84) => {
+      const apr = Math.max(0.1, Number(boot_.settings?.finance_apr || 9.99)) / 100 / 12;
+      const p = Math.max(0, Number(cents || 0) / 100);
+      if (!p) return 0;
+      return Math.round((p * apr) / (1 - Math.pow(1 + apr, -months)) * 100);
+    };
     const codeRows = c => [el('h4', { class: 'h6 mt-3', text: `Permits and codes: ${c.city ? c.city.name : 'Illinois'}${c.city && !c.city.verified ? ' (unverified, call the city)' : ''}` }),
       el('p', { class: 'mb-1 fw-bold', text: c.permitNeeded ? `Permits likely needed: ${[...new Set(c.permits.map(p => p.type))].join(', ')}` : c.noPermitNote }),
       ...[['Why', c.permits.map(p => `${p.type}: ${p.why}`)], ['Inspections to book', c.inspections], ['Flags', c.flags], [c.city ? `${c.city.dept}` : 'City not in database', c.city ? [...c.city.notes, c.city.url].filter(Boolean) : ['Add it under AI learning > Codes or confirm with the building department.']], ['Illinois rules', c.stateRules], ['Before you apply', c.checklist]].map(([t, l]) => l.length ? el('details', { class: 'mb-1' }, el('summary', { class: 'fw-bold', text: t }), el('ul', { class: 'mb-1' }, l.map(x => el('li', { text: x })))) : null),
@@ -439,44 +445,69 @@
       ].filter(Boolean);
     };
     const tiersBox = el('div', { class: 'mb-3' });
+    const presentBtn = btn('Present to homeowner', () => {
+      clientView = !clientView;
+      presentBtn.textContent = clientView ? 'Exit homeowner mode' : 'Present to homeowner';
+      presentBtn.className = clientView ? 'btn btn-sm btn-primary' : 'btn btn-sm btn-outline-primary';
+      if (lastAdvice.r) renderAdviceData(lastAdvice.r);
+    }, 'btn-sm btn-outline-primary');
+    const renderAdviceData = r => {
+      liveTotal.textContent = `Running estimate: ${usd(r.totalCents)} \u00b7 ~${usd(monthlyPay(r.totalCents))}/mo est. \u00b7 ${r.hours} labor hrs \u00b7 ${r.schedule.days} working days \u00b7 ${r.advisor.readiness.score}% ready`;
+      const estMo = monthlyPay(r.totalCents);
+      setKids(preview, stat('Estimated price', usd(r.totalCents), 'hero'),
+        estMo ? stat('Est. financing (84 mo)', `~${usd(estMo)}/mo`) : null,
+        stat('Deposit to schedule', usd(r.depositCents)),
+        stat('Working days', String(r.schedule.days)),
+        stat('Crew', `${r.crew} ${r.crew === 1 ? 'person' : 'people'}`),
+        clientView ? null : stat('Labor hours', String(r.hours)),
+        clientView ? null : stat('Line items', `${r.lineCount} + ${r.optionalCount} optional`),
+        stat('Contingency', `${r.contingencyPct}%`));
+      if (r.tierOptions?.length) {
+        const labels = { good: ['Good (Value)', 'Standard fixtures & finishes'], better: ['Better (Most Popular)', 'Upgraded tile, vanity & glass'], best: ['Best (Premium)', 'Custom finishes & flagship fixtures'] };
+        setKids(tiersBox, el('h4', { class: 'est-sub-title', text: 'Good / Better / Best proposal options' }),
+          el('div', { class: 'est-tiers' }, r.tierOptions.map(opt => {
+            const active = w.tier.ctl.value === opt.tier;
+            const [tTitle, tDesc] = labels[opt.tier] || [opt.tier, ''];
+            const mo = monthlyPay(opt.totalCents);
+            return el('div', { class: `est-tier-card${active ? ' active' : ''}` },
+              el('div', { class: 'd-flex justify-content-between align-items-center' }, el('strong', { text: tTitle }), active ? el('span', { class: 'badge text-bg-primary', text: 'Selected' }) : null),
+              el('div', { class: 'est-tier-price', text: usd(opt.totalCents) }),
+              el('div', { class: 'small text-muted', text: `${tDesc} \u00b7 ${opt.days}d \u00b7 deposit ${usd(opt.depositCents)}${mo ? ` \u00b7 ~${usd(mo)}/mo` : ''}` }),
+              !clientView && opt.marginPct != null ? el('div', { class: 'small text-success fw-semibold', text: `Est. net profit ${usd(opt.profitCents)} (${opt.marginPct}%)` }) : null,
+              !active ? btn(`Switch to ${opt.tier}`, () => { w.tier.ctl.value = opt.tier; saveDraft(); refresh(); }, 'btn-sm btn-outline-primary mt-auto') : null);
+          })));
+      } else { setKids(tiersBox); }
+      const dr = r.insights?.drivers || [];
+      setKids(driversBox, dr.length ? [
+        el('h4', { class: 'est-sub-title', text: 'Where the budget goes' }),
+        ...dr.map(d => el('div', { class: 'est-driver-row' },
+          el('div', { class: 'est-driver-head' }, el('span', { text: d.section }), el('span', { text: `${d.pct}%` })),
+          el('div', { class: 'est-driver-track' }, el('span', { class: `est-driver-fill est-w${Math.min(100, Math.max(10, Math.round(d.pct / 10) * 10))}` }))))
+      ] : null);
+      learned.textContent = !clientView && r.learnedJobs ? `Learned from ${r.learnedJobs} finished job${r.learnedJobs === 1 ? '' : 's'}.` : '';
+      advice.textContent = r.notes.join('\n');
+      setKids(processBox, processRows(r.process));
+      if (r.generic) {
+        setKids(advisorBox, clientView ? null : el('h4', { class: 'h6 mt-3', text: `Field readiness ${r.advisor.readiness.score}%` }), el('p', { text: r.insights.summary }));
+        setKids(insightBox, el('h4', { class: 'h6 mt-3', text: 'Review before sending' }), r.insights.checks.map(text => el('p', { class: 'mb-1', text: `\u2022 ${text}` })));
+      } else {
+        setKids(advisorBox, clientView ? el('div', { class: 'est-callout mt-3', text: 'Customer presentation mode is active — internal cost, profit and floor guardrails are hidden.' }) : advisorRows(r.advisor));
+        setKids(insightBox, clientView ? null : [insightRows(r.insights), codeRows(r.codes)]);
+      }
+      setKids(phasesBox, r.schedule.phases.map(p => el('div', { class: 'est-phase' }, el('span', { text: p.phase }), el('span', { class: 'text-nowrap text-muted', text: p.crew ? `${p.start.slice(5)} \u00b7 ${p.crew} people \u00b7 ${p.hours} hrs` : `${p.start.slice(5)} \u00b7 waiting ${p.days}d` }))));
+    };
     const refresh = () => {
       clearTimeout(adviceTimer);
       adviceTimer = setTimeout(act(async () => {
         const values = wizardValues();
         if (values.jobType === 'general' && !values.assemblies?.length && !values.customItems?.some(item => item.name && item.qty > 0 && item.unitCost >= 0)) {
           liveTotal.textContent = 'Choose an assembly or add a custom line to start pricing this job.';
-          setKids(preview); setKids(tiersBox); setKids(processBox); setKids(phasesBox); setKids(advisorBox); setKids(insightBox);
+          setKids(preview); setKids(tiersBox); setKids(driversBox); setKids(processBox); setKids(phasesBox); setKids(advisorBox); setKids(insightBox);
           return;
         }
         const r = await send('/api/estimator/advice', { inputs: values });
-        liveTotal.textContent = `Running estimate: ${usd(r.totalCents)} \u00b7 ${r.hours} labor hrs \u00b7 ${r.schedule.days} working days \u00b7 ${r.advisor.readiness.score}% ready`;
-        setKids(preview, stat('Estimated price', usd(r.totalCents), 'hero'), stat('Labor hours', String(r.hours)), stat('Crew', `${r.crew} ${r.crew === 1 ? 'person' : 'people'}`), stat('Working days', String(r.schedule.days)), stat('Line items', `${r.lineCount} + ${r.optionalCount} optional`), stat('Contingency', `${r.contingencyPct}%`));
-        if (r.tierOptions?.length) {
-          const labels = { good: ['Good (Value)', 'Standard fixtures & finishes'], better: ['Better (Most Popular)', 'Upgraded tile, vanity & glass'], best: ['Best (Premium)', 'Custom finishes & flagship fixtures'] };
-          setKids(tiersBox, el('h4', { class: 'est-sub-title', text: 'Good / Better / Best proposal options' }),
-            el('div', { class: 'est-tiers' }, r.tierOptions.map(opt => {
-              const active = w.tier.ctl.value === opt.tier;
-              const [tTitle, tDesc] = labels[opt.tier] || [opt.tier, ''];
-              return el('div', { class: `est-tier-card${active ? ' active' : ''}` },
-                el('div', { class: 'd-flex justify-content-between align-items-center' }, el('strong', { text: tTitle }), active ? el('span', { class: 'badge text-bg-primary', text: 'Selected' }) : null),
-                el('div', { class: 'est-tier-price', text: usd(opt.totalCents) }),
-                el('div', { class: 'small text-muted', text: `${tDesc} \u00b7 ${opt.days}d \u00b7 deposit ${usd(opt.depositCents)}` }),
-                opt.marginPct != null ? el('div', { class: 'small text-success fw-semibold', text: `Est. net profit ${usd(opt.profitCents)} (${opt.marginPct}%)` }) : null,
-                !active ? btn(`Switch to ${opt.tier}`, () => { w.tier.ctl.value = opt.tier; saveDraft(); refresh(); }, 'btn-sm btn-outline-primary mt-auto') : null);
-            })));
-        } else { setKids(tiersBox); }
-        learned.textContent = r.learnedJobs ? `Learned from ${r.learnedJobs} finished job${r.learnedJobs === 1 ? '' : 's'}.` : '';
-        advice.textContent = r.notes.join('\n');
-        setKids(processBox, processRows(r.process));
         lastAdvice.r = r;
-        if (r.generic) {
-          setKids(advisorBox, el('h4', { class: 'h6 mt-3', text: `Field readiness ${r.advisor.readiness.score}%` }), el('p', { text: r.insights.summary }));
-          setKids(insightBox, el('h4', { class: 'h6 mt-3', text: 'Review before sending' }), r.insights.checks.map(text => el('p', { class: 'mb-1', text: `\u2022 ${text}` })));
-        } else {
-          setKids(advisorBox, advisorRows(r.advisor));
-          setKids(insightBox, insightRows(r.insights), codeRows(r.codes));
-        }
-        setKids(phasesBox, r.schedule.phases.map(p => el('div', { class: 'est-phase' }, el('span', { text: p.phase }), el('span', { class: 'text-nowrap text-muted', text: p.crew ? `${p.start.slice(5)} \u00b7 ${p.crew} people \u00b7 ${p.hours} hrs` : `${p.start.slice(5)} \u00b7 waiting ${p.days}d` }))));
+        renderAdviceData(r);
       }), 400);
     };
     const pdfBtn = btn('Download results PDF', async () => {
@@ -581,10 +612,46 @@
     const presetRow = (label, items) => el('div', { class: 'd-flex flex-wrap align-items-center gap-2 mb-3' },
       el('span', { class: 'small fw-bold text-muted', text: label }),
       ...items.map(([txt, fn]) => btn(txt, () => { fn(); saveDraft(); showWarn(); refreshMath(); refresh(); }, 'btn-sm btn-outline-primary')));
+    const shInchInput = field('Shower inches \u2192 feet', { type: 'number', inputmode: 'decimal', min: '0', max: '240', placeholder: 'e.g. 60' });
+    const applyShInch = (targetCtl, lbl) => btn(lbl, () => {
+      const inc = Number(shInchInput.ctl.value);
+      if (!(inc > 0)) return;
+      targetCtl.value = String(r2(inc / 12));
+      saveDraft(); showWarn(); refreshMath(); refresh();
+    }, 'btn-sm btn-outline-secondary');
+    const tplNotice = el('div', { class: 'est-callout d-none mb-3' });
+    const SCOPE_PROFILES = [
+      ['Tub-to-shower conversion', '5\u00d78 tile walk-in, slider glass & tile floor', { bathType: 'full', tier: 'better', length: '8', width: '5', ceilingHeight: '8', floorSf: '', showerLength: '5', showerWidth: '2.67', wallTileSf: '', shower: 'walk_in', showerStyle: 'tile', glassType: 'slider', flooring: 'tile', toiletMode: 'replace', vanityType: 'single', vanities: '1', walls: 'repair', floor: 'subfloor', demo: true, niche: true, fan: true, lighting: true, paint: true, permit: true }],
+      ['Budget tub & surround', '5\u00d78 acrylic surround, LVP floor & curtain', { bathType: 'hall', tier: 'good', length: '8', width: '5', ceilingHeight: '8', floorSf: '', showerLength: '5', showerWidth: '2.67', wallTileSf: '', shower: 'tub_surround', showerStyle: 'prefab', glassType: 'curtain', flooring: 'lvp', toiletMode: 'replace', vanityType: 'single', vanities: '1', walls: 'repair', floor: 'subfloor', demo: true, niche: false, fan: true, lighting: true, paint: true, permit: true }],
+      ['Powder room refresh', 'Half bath vanity, LVP floor, toilet & paint', { bathType: 'half', tier: 'good', length: '6', width: '4', ceilingHeight: '8', floorSf: '', shower: 'none', glassType: 'none', flooring: 'lvp', toiletMode: 'replace', vanityType: 'single', vanities: '1', walls: 'refresh', floor: 'subfloor', demo: true, niche: false, fan: true, lighting: true, paint: true, permit: false }],
+      ['Primary bath suite', '8\u00d710 double vanity, frameless walk-in & heat', { bathType: 'master', tier: 'best', length: '10', width: '8', ceilingHeight: '8', floorSf: '', showerLength: '5', showerWidth: '3', wallTileSf: '', shower: 'walk_in', showerStyle: 'tile', glassType: 'frameless', flooring: 'tile', toiletMode: 'replace', vanityType: 'double', vanities: '1', walls: 'repair', floor: 'subfloor', demo: true, niche: true, bench: true, heatedFloor: true, fan: true, lighting: true, paint: true, permit: true }],
+      ['Full studs-out gut', '5\u00d78 down to studs, new rough-in & permit', { bathType: 'full', tier: 'better', length: '8', width: '5', ceilingHeight: '8', floorSf: '', showerLength: '5', showerWidth: '3', wallTileSf: '', shower: 'walk_in', showerStyle: 'tile', glassType: 'frameless', flooring: 'tile', toiletMode: 'replace', vanityType: 'single', vanities: '1', walls: 'studs', floor: 'subfloor', demo: true, niche: true, plumbingChanges: true, electricalChanges: true, insulation: true, fan: true, lighting: true, paint: true, permit: true }]
+    ];
+    const applyProfile = (name, patch) => {
+      jobType.ctl.value = 'bathroom';
+      title.ctl.value = name;
+      dp.walls.ctl.value = patch.walls || 'repair';
+      dp.floor.ctl.value = patch.floor || 'subfloor';
+      for (const [k, f] of Object.entries(w)) if (patch[k] !== undefined) f.ctl.value = String(patch[k]);
+      for (const [k, f] of Object.entries(toggles)) if (patch[k] !== undefined) f.ctl.checked = Boolean(patch[k]);
+      if (patch.bench === undefined) toggles.bench.ctl.checked = false;
+      if (patch.heatedFloor === undefined) toggles.heatedFloor.ctl.checked = false;
+      if (patch.plumbingChanges === undefined) toggles.plumbingChanges.ctl.checked = false;
+      if (patch.electricalChanges === undefined) toggles.electricalChanges.ctl.checked = false;
+      if (patch.insulation === undefined) toggles.insulation.ctl.checked = false;
+      saveDraft(); showWarn(); refreshMath(); refresh();
+      tplNotice.classList.remove('d-none');
+      setKids(tplNotice, el('span', { text: `Applied "${name}" defaults. Tweak any measurement or ` }),
+        btn('Jump to Review \u2192', () => go(stepDefs().length - 1), 'btn-sm btn-primary ms-1'));
+    };
     const stages = {
-      room: () => [roomCards(), el('details', { class: 'est-more' }, el('summary', { text: `Have photos? Let the AI read the room (${aiOn ? 'optional' : 'server AI key not configured'})` }),
-        !aiOn ? el('p', { class: 'small text-warning-emphasis mb-2', text: 'AI photo analysis is off (AI_API_KEY is not set on the server). Choose a room above and enter measurements in Step 2.' }) : null,
-        note('Take 1 to 4 photos. The AI fills in the questions that follow and flags hidden risks. Always check its answers and measure on site.'), photos, consent.wrap, analyzeBtn, findings)],
+      room: () => [roomCards(),
+        sect('Or quick-start from a common job'),
+        el('div', { class: 'est-tpl-grid' }, SCOPE_PROFILES.map(([lbl, sub, cfg]) => el('button', { type: 'button', class: 'est-tpl', onclick: () => applyProfile(lbl, cfg) }, el('strong', { text: lbl }), el('span', { text: sub })))),
+        tplNotice,
+        el('details', { class: 'est-more' }, el('summary', { text: `Have photos? Let the AI read the room (${aiOn ? 'optional' : 'server AI key not configured'})` }),
+          !aiOn ? el('p', { class: 'small text-warning-emphasis mb-2', text: 'AI photo analysis is off (AI_API_KEY is not set on the server). Choose a room above and enter measurements in Step 2.' }) : null,
+          note('Take 1 to 4 photos. The AI fills in the questions that follow and flags hidden risks. Always check its answers and measure on site.'), photos, consent.wrap, analyzeBtn, findings)],
       general: () => [note('Use reusable assemblies for common work, or add any material, labor, equipment, subcontractor or other cost. Add each room or area as a separate section.'), generalBox],
       size: () => [note('Measure the room wall to wall. Use a preset or enter feet (or convert inches below).'),
         presetRow('Quick sizes:', [
@@ -594,7 +661,7 @@
           ['4\u00d76 Powder (24 sf)', () => { w.length.ctl.value = '6'; w.width.ctl.value = '4'; w.ceilingHeight.ctl.value = '8'; w.floorSf.ctl.value = ''; }]
         ]),
         grid([w.length, w.width, w.ceilingHeight]), w.floorSf.wrap,
-        el('div', { class: 'd-flex flex-wrap align-items-end gap-2 mb-3' }, el('div', { style: 'min-width:11rem;flex:1' }, inchInput.wrap), applyInch(w.length.ctl, 'Set Length'), applyInch(w.width.ctl, 'Set Width')),
+        el('div', { class: 'd-flex flex-wrap align-items-end gap-2 mb-3' }, el('div', { class: 'est-flex-grow' }, inchInput.wrap), applyInch(w.length.ctl, 'Set Length'), applyInch(w.width.ctl, 'Set Width')),
         mathCard],
       details: () => [note('Now the other sizes in the room. Pick a common alcove/walk-in size or leave a box blank to auto-calculate.'),
         ...(hasShower() ? [sect('Shower or tub'),
@@ -604,7 +671,9 @@
             ['48\u00d736" Walk-in', () => { w.showerLength.ctl.value = '4'; w.showerWidth.ctl.value = '3'; }],
             ['60\u00d736" Walk-in', () => { w.showerLength.ctl.value = '5'; w.showerWidth.ctl.value = '3'; }]
           ]),
-          grid([w.showerLength, w.showerWidth, w.wallTileSf]), showerMathCard] : []),
+          grid([w.showerLength, w.showerWidth, w.wallTileSf]),
+          el('div', { class: 'd-flex flex-wrap align-items-end gap-2 mb-3' }, el('div', { class: 'est-flex-grow' }, shInchInput.wrap), applyShInch(w.showerLength.ctl, 'Set Shower L'), applyShInch(w.showerWidth.ctl, 'Set Shower W')),
+          showerMathCard] : []),
         sect('Walls and openings'), grid([w.windowCount, w.wainscotSf]), ...(wet() ? [sect('Vanity'), grid([w.vanityType, w.vanities])] : [])],
       updates: () => [note('Choose what is being replaced or upgraded.'), grid([w.tier]), ...(wet() ? [sect('Shower and tub'), grid([w.shower, w.showerStyle, w.glassType, w.tilePattern]), ...tg('niche', 'bench', 'curbless', 'newTub')] : []),
         sect('Floor and fixtures'), grid([w.flooring, w.toiletMode]), ...tg('heatedFloor', 'fan', 'lighting', 'paint'), finishMathCard],
@@ -634,7 +703,17 @@
     let cur = 0;
     const WHY = { room: 'the room type sets the standard scope, fixtures and prices.', size: 'size drives flooring, wall area, paint, demolition and debris.', details: 'fixture and opening sizes change tile, glass and framing quantities.', updates: 'what you replace is most of the material cost.', depth: 'how far in we go decides demolition, framing and rebuild work.', extras: 'hidden prep like leveling or subfloor repair is where estimates usually go wrong.', site: 'access, distance and start date set travel, parking, carry and schedule.', customer: 'we attach the estimate to a customer so it can be sent and signed.' };
     const prog = el('ol', { class: 'est-steps', 'aria-label': 'Estimate steps' }), stage = el('div', { class: 'est-stage' }), nav = el('div', { class: 'est-nav' }), liveTotal = el('div', { class: 'est-live', role: 'status' });
-    stage.addEventListener('input', () => refresh()); stage.addEventListener('change', e => { refresh(); if (e.target === w.shower.ctl || e.target === w.bathType.ctl) renderStep(); });
+    stage.addEventListener('input', () => refresh());
+    stage.addEventListener('change', e => {
+      if (e.target === dp.walls.ctl && dp.walls.ctl.value === 'studs') {
+        toggles.demo.ctl.checked = true; toggles.insulation.ctl.checked = true;
+        toggles.plumbingChanges.ctl.checked = true; toggles.electricalChanges.ctl.checked = true;
+        toggles.permit.ctl.checked = true;
+        notice('info', 'Down-to-studs gut automatically includes demolition, insulation, rough-in plumbing & electrical, and permit.');
+      }
+      refresh();
+      if (e.target === w.shower.ctl || e.target === w.bathType.ctl) renderStep();
+    });
     const go = i => { cur = i; renderStep(); window.scrollTo({ top: 0, behavior: 'smooth' }); };
     function renderStep() {
       const defs = stepDefs(); cur = Math.max(0, Math.min(cur, defs.length - 1));
@@ -645,7 +724,7 @@
       setKids(stage, el('div', { class: key === 'review' ? '' : 'est-card' }, head, WHY[key] ? el('p', { class: 'est-why', text: `Why we ask: ${WHY[key]}` }) : null, stages[key](), key === 'review' ? reviewTools() : null));
       refreshMath();
       if (cur === 0) stage.prepend(drafted);
-      if (key === 'size' || key === 'details') stage.prepend(warnBox);
+      if (['size', 'details', 'updates', 'depth', 'extras'].includes(key)) stage.prepend(warnBox);
       setKids(nav, cur > 0 ? el('button', { type: 'button', class: 'btn btn-outline-secondary btn-lg', text: '\u2190 Back', onclick: () => go(cur - 1) }) : el('span'), last ? el('span') : el('button', { type: 'button', class: 'btn btn-primary btn-lg', text: `Next: ${defs[cur + 1][0]} \u2192`, onclick: () => go(cur + 1) }));
       liveTotal.classList.toggle('d-none', last); nav.classList.toggle('est-nav-static', last);
     }
@@ -672,6 +751,12 @@
       if (L && W && w.floorSf.ctl.value && Math.abs(n('floorSf') - L * W) / (L * W) > 0.35) out.push(`Floor area ${n('floorSf')} sq ft differs a lot from ${L} x ${W} = ${Math.round(L * W)} sq ft.`);
       if (L && W && w.showerLength.ctl.value && w.showerWidth.ctl.value && n('showerLength') * n('showerWidth') > L * W * 0.7) out.push('The shower takes up most of the room. Check its size.');
       if (n('windowCount') > 5) out.push('More than 5 windows in a bathroom is unusual.');
+      const yr = Number(w.homeYear.ctl.value);
+      if (yr && yr < 1978 && toggles.demo.ctl.checked) out.push(`Pre-1978 home (${yr}): lead-safe RRP work practices and sampling are automatically included.`);
+      if (yr && yr < 1960 && toggles.plumbingChanges.ctl.checked) out.push(`Pre-1960 home (${yr}): galvanized or cast-iron drain replacement allowance may apply.`);
+      if (toggles.curbless.ctl.checked && w.level.ctl.value === 'upper') out.push('Curbless shower on an upper floor requires recessing joists — confirm framing direction on site.');
+      if (toggles.heatedFloor.ctl.checked && !toggles.electricalChanges.ctl.checked) out.push('Heated floors normally need a dedicated GFCI circuit (check Electrical updates on Step 6 if needed).');
+      if (w.showerStyle.ctl.value === 'prefab' && w.glassType.ctl.value === 'frameless') out.push('Frameless heavy glass usually requires solid tile/stud blocking rather than thin acrylic surrounds.');
       return out;
     };
     const showWarn = () => setKids(warnBox, warnings().map(t => el('p', { class: 'est-warn', text: `Check: ${t}` })));
@@ -705,7 +790,7 @@
         saveDraft();
       }).catch(() => {});
     }
-    stage.addEventListener('input', () => { saveDraft(); showWarn(); refreshMath(); }); stage.addEventListener('change', () => { saveDraft(); refreshMath(); });
+    stage.addEventListener('input', () => { saveDraft(); showWarn(); refreshMath(); }); stage.addEventListener('change', () => { saveDraft(); showWarn(); refreshMath(); });
     stage.addEventListener('keydown', e => {
       if (e.key !== 'Enter' || e.target.tagName !== 'INPUT' || e.target.type === 'checkbox' || cur >= stepDefs().length - 1) return;
       e.preventDefault(); go(cur + 1);
@@ -743,7 +828,11 @@
       notice('success', 'Created Good, Better, and Best proposals.');
       location.hash = `#e/${primaryId}`;
     }, 'btn-outline-primary w-100 mt-2') : null;
-    const resultsCard = card('Your estimate', preview, tiersBox, learned, advice, el('h4', { class: 'est-sub-title', text: 'Crew and hours by phase' }), phasesBox, processBox, advisorBox, insightBox, pdfBtn);
+    const resultsCard = card(null,
+      el('div', { class: 'd-flex flex-wrap justify-content-between align-items-center gap-2 mb-2' },
+        el('h3', { class: 'est-card-title mb-0', text: 'Your estimate' }),
+        presentBtn),
+      preview, tiersBox, driversBox, learned, advice, el('h4', { class: 'est-sub-title', text: 'Crew and hours by phase' }), phasesBox, processBox, advisorBox, insightBox, pdfBtn);
     renderStep();
     page('new', prog, liveTotal, stage, nav);
   }
@@ -841,8 +930,19 @@
         notice('success', 'Draft voice note added to the scope. Review it before saving.');
       }, 'btn-outline-primary');
     })() : null;
+    const autoScopeBtn = btn('Auto-write scope', () => {
+      const grouped = sections.map(sec => {
+        const items = lines.filter(l => l.section === sec && !l.optional);
+        return items.length ? `\u2022 ${sec}: ${items.map(l => l.name).slice(0, 6).join(', ')}${items.length > 6 ? `, plus ${items.length - 6} additional item(s)` : ''}.` : null;
+      }).filter(Boolean);
+      d.scope.ctl.value = grouped.length
+        ? `Scope of work for ${e.title}:\n${grouped.join('\n')}\n\nIncludes daily jobsite cleanup and final walkthrough.`
+        : `Scope of work for ${e.title}.`;
+      notice('success', 'Generated scope summary from line items. Review and click Save details.');
+    }, 'btn-outline-primary');
+    const scopeActions = el('div', { class: 'd-flex flex-wrap gap-2 mb-3' }, autoScopeBtn, dictation);
     const detailsCard = editable
-      ? card('Details', d.title.wrap, d.scope.wrap, dictation, d.exclusions.wrap, d.terms.wrap, d.notes.wrap, d.display.wrap, d.validUntil.wrap, admin ? el('div', { class: 'row' }, ...Object.values(pricing).map(f => el('div', { class: 'col-6' }, f.wrap))) : null, saveDetails)
+      ? card('Details', d.title.wrap, d.scope.wrap, scopeActions, d.exclusions.wrap, d.terms.wrap, d.notes.wrap, d.display.wrap, d.validUntil.wrap, admin ? el('div', { class: 'row' }, ...Object.values(pricing).map(f => el('div', { class: 'col-6' }, f.wrap))) : null, saveDetails)
       : card('Details', el('p', { class: 'pre-wrap mb-0', text: e.scope || 'No scope written.' }));
     const fieldPhotos = data.attachments || [];
     const photoCaption = field('Photo note / area', { maxlength: 500, placeholder: 'e.g. Kitchen wall has old water damage' });
