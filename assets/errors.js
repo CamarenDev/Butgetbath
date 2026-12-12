@@ -3,9 +3,11 @@
 (function () {
   'use strict';
   if (window.__bbsErrors) return;
-  var sent = 0, MAX = 25, seen = {}, crumbs = [], ENDPOINT = '/api/client-error';
+  var sent = 0, MAX = 25, seen = {}, crumbs = [], ENDPOINT = '/api/client-error', unloading = false;
   var now = function () { return new Date().toISOString(); };
   var cut = function (v, n) { try { return String(v == null ? '' : v).slice(0, n); } catch (e) { return ''; } };
+  window.addEventListener('pagehide', function () { unloading = true; }, true);
+  window.addEventListener('beforeunload', function () { unloading = true; }, true);
   function crumb(type, text) { try { crumbs.push(now().slice(11, 19) + ' ' + type + ': ' + cut(text, 120)); if (crumbs.length > 12) crumbs.shift(); } catch (e) { /* ignore */ } }
 
   function send(report) {
@@ -29,7 +31,7 @@
     try {
       var t = e.target;
       if (t && t !== window && (t.src || t.href)) {
-        send({ kind: 'resource_failed', message: 'Failed to load ' + (t.tagName || 'resource').toLowerCase() + ': ' + cut(t.src || t.href, 300), context: { element: t.tagName } });
+        send({ kind: 'resource_failed', level: 'warn', message: 'Failed to load ' + (t.tagName || 'resource').toLowerCase() + ': ' + cut(t.src || t.href, 300), context: { element: t.tagName } });
         return;
       }
       send({ kind: 'js_error', message: cut(e.message || 'Script error', 600), stack: e.error && e.error.stack, context: { file: cut(e.filename, 300), line: e.lineno, column: e.colno } });
@@ -40,7 +42,7 @@
     try {
       var r = e.reason;
       var msg = cut(r && r.message ? r.message : r || 'Promise rejected', 600);
-      if ((r && (r.name === 'AbortError' || r.name === 'InvalidStateError')) || /ViewTransition|Transition was aborted/i.test(msg)) {
+      if ((r && (r.name === 'AbortError' || r.name === 'InvalidStateError')) || /ViewTransition|Transition was (?:aborted|skipped)/i.test(msg)) {
         e.preventDefault();
         return;
       }
@@ -78,7 +80,17 @@
         } catch (x) { /* ignore */ }
         return res;
       }, function (err) {
-        try { if (!(err && err.name === 'AbortError')) send({ kind: 'network_error', message: method + ' ' + path + ' failed: ' + cut(err && err.message, 200), method: method, stack: err && err.stack }); } catch (x) { /* ignore */ }
+        try {
+          if (!(err && err.name === 'AbortError') && !unloading && document.visibilityState !== 'hidden' && navigator.onLine !== false) {
+            var errMsg = cut(err && err.message, 200);
+            var errStack = err && err.stack;
+            setTimeout(function () {
+              if (!unloading && document.visibilityState !== 'hidden' && navigator.onLine !== false) {
+                send({ kind: 'network_error', level: 'warn', message: method + ' ' + path + ' failed: ' + errMsg, method: method, stack: errStack });
+              }
+            }, 150);
+          }
+        } catch (x) { /* ignore */ }
         throw err;
       });
     };

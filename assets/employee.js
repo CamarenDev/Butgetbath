@@ -48,7 +48,7 @@
     const ctl = el(tag, { class: tag === 'select' ? 'form-select' : 'form-control', id, ...props });
     return { ctl, wrap: el('div', { class: 'mb-3' }, el('label', { class: 'form-label', for: id, text: label }), ctl) };
   };
-  const card = (title, ...kids) => el('div', { class: 'card card-body mb-3' }, title ? el('h3', { class: 'h5', text: title }) : null, ...kids);
+  const card = (title, ...kids) => el('div', { class: 'card card-body mb-3' }, title ? el('h3', { class: 'h5 mb-2', text: title }) : null, ...kids);
   const empty = text => el('p', { class: 'text-muted mb-0', text });
   const table = (heads, rows) => el('div', { class: 'table-responsive' }, el('table', { class: 'table align-middle mb-0' }, el('thead', {}, el('tr', {}, heads.map(h => el('th', { scope: 'col', text: h })))), el('tbody', {}, rows)));
   const fmtSize = n => (n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`);
@@ -72,7 +72,8 @@
   // ---------- Sections
   async function jobs(box) {
     const { active, open, history } = await api('/api/employee/jobs');
-    const jobCard = (j, mine) => card(null, el('div', { class: 'd-flex flex-wrap justify-content-between align-items-center gap-2' }, el('strong', { text: `#${j.id} ${j.title}` }),
+    const jobCard = (j, mine) => {
+      const node = card(null, el('div', { class: 'd-flex flex-wrap justify-content-between align-items-center gap-2' }, el('strong', { text: `#${j.id} ${j.title}` }),
       el('div', { class: 'd-flex flex-wrap gap-1 align-items-center' },
         !mine && j.matched ? el('span', { class: 'badge text-bg-success', text: 'Matches your trades' }) : null,
         j.assignedVia === 'auto_round_robin' && mine ? el('span', { class: 'badge text-bg-info', text: 'Fair rotation' }) : null,
@@ -88,6 +89,9 @@
       !mine ? el('div', { class: 'd-flex flex-wrap gap-2 align-items-center' },
         j.canClaim ? button('Pick up & claim job', async () => { await send(`/api/employee/jobs/${j.id}/claim`, {}); notice('success', `Job #${j.id} claimed! Check My Jobs above for the address, brief and tools.`); await render(); }, 'btn-success') : null,
         j.interested ? el('span', { class: 'text-muted small', text: 'You asked to be assigned.' }) : button('Ask office / interested', async () => { await send(`/api/employee/jobs/${j.id}/interest`, {}); notice('success', 'Thanks! We sent your interest to the office.'); await render(); }, 'btn-outline-dark')) : null);
+      node.className = `card card-body mb-3 ${mine ? 'job-active-card' : (j.matched ? 'job-queue-card' : '')}`.trim();
+      return node;
+    };
     const briefPanel = j => {
       const body = el('div', { class: 'mt-2 small' });
       let loaded = false;
@@ -629,10 +633,21 @@
     alertBox = el('div', { role: 'status', 'aria-live': 'polite' });
     const body = el('div');
     root.className = '';
+    const clockStatusPill = clockState?.active
+      ? el('span', { class: `badge ${clockState.active.onLunchSince ? 'text-bg-warning' : 'text-bg-success'}`, text: clockState.active.onLunchSince ? 'On lunch break' : 'Clocked in' })
+      : el('span', { class: 'badge text-bg-light border', text: 'Off clock' });
     setKids(root,
-      el('div', { class: 'd-flex flex-wrap justify-content-between align-items-center gap-3 mb-3' }, el('div', {}, el('h2', { class: 'h3 mb-0', text: `Hi, ${summary.profile.name.split(' ')[0]}` }), el('span', { class: 'text-muted', text: [summary.profile.roleTitle, summary.profile.email].filter(Boolean).join(' \u00b7 ') })),
-        el('div', { class: 'd-flex flex-wrap gap-2' }, summary.admin ? el('a', { class: 'btn btn-sm btn-outline-dark', href: '/admin/', text: 'Admin Portal' }) : null, summary.profile.canEstimate ? el('a', { class: 'btn btn-sm btn-brass', href: '/estimator/', text: 'Estimator' }) : null, button('Sign out', async () => { await send('/api/auth/logout', {}); await boot(); }))),
-      el('ul', { class: 'nav nav-pills mb-4 flex-wrap', role: 'tablist' }, TABS.map(([id, label]) => el('li', { class: 'nav-item' }, el('a', { class: `nav-link${id === tab ? ' active' : ''}`, href: `#${id}`, 'aria-current': id === tab ? 'page' : null, onclick: e => { e.preventDefault(); tab = id; history.replaceState(null, '', `#${id}`); render().catch(() => {}); } }, label, badgeFor[id] ? el('span', { class: 'badge text-bg-danger ms-2', text: String(badgeFor[id]) }) : null)))),
+      el('div', { class: 'emp-shell-head' },
+        el('div', {},
+          el('div', { class: 'd-flex flex-wrap align-items-center gap-2' },
+            el('h2', { class: 'h4 mb-0', text: `Hi, ${summary.profile.name.split(' ')[0]}` }),
+            clockStatusPill),
+          el('div', { class: 'small text-muted mt-1', text: [summary.profile.roleTitle, summary.profile.email].filter(Boolean).join(' \u00b7 ') })),
+        el('div', { class: 'emp-shell-actions d-flex flex-wrap gap-2' },
+          summary.admin ? el('a', { class: 'btn btn-sm btn-outline-dark', href: '/admin/', text: 'Admin Portal' }) : null,
+          summary.profile.canEstimate ? el('a', { class: 'btn btn-sm btn-brass', href: '/estimator/', text: 'Estimator' }) : null,
+          button('Sign out', async () => { await send('/api/auth/logout', {}); await boot(); }))),
+      el('ul', { class: 'nav nav-pills emp-tabs', role: 'tablist' }, TABS.map(([id, label]) => el('li', { class: 'nav-item' }, el('a', { class: `nav-link${id === tab ? ' active' : ''}`, href: `#${id}`, 'aria-current': id === tab ? 'page' : null, onclick: e => { e.preventDefault(); tab = id; history.replaceState(null, '', `#${id}`); render().catch(() => {}); } }, label, badgeFor[id] ? el('span', { class: 'badge text-bg-danger ms-2', text: String(badgeFor[id]) }) : null)))),
       alertsBar(), clockBar(), alertBox, body);
     await SECTIONS[tab](body);
   }

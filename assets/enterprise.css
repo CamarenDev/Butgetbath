@@ -425,3 +425,39 @@ h2:hover .heading-anchor,h3:hover .heading-anchor,.heading-anchor:focus{opacity:
 .employee-next-action{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:1rem;margin-bottom:1.5rem;padding:1.1rem 1.2rem;color:#fff;background:linear-gradient(125deg,#0a1f44,#255d8c);border-radius:1rem;box-shadow:0 .8rem 2rem rgba(10,31,68,.18)}
 .employee-next-label{display:block;margin-bottom:.25rem;color:#bfdbfe;font-size:.72rem;font-weight:800;letter-spacing:.08em;text-transform:uppercase}.employee-next-action p{color:#dbeafe}.employee-next-actions{display:flex;flex-wrap:wrap;gap:.5rem}.employee-next-actions .btn{min-height:2.75rem}
 @media(max-width:575.98px){.employee-next-action,.employee-next-actions{width:100%}.employee-next-actions .btn{flex:1 1 100%}}
+
+/* Backend portal responsiveness & clean workflow styling */
+.admin-nav-search{background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.18);color:#fff;font-size:.86rem;border-radius:.65rem}
+.admin-nav-search::placeholder{color:#94a3b8}
+.admin-nav-search:focus{background:rgba(255,255,255,.16);color:#fff;border-color:#7dd3fc;box-shadow:0 0 0 3px rgba(125,211,252,.25)}
+.admin-side .nav-group{margin-bottom:.35rem}
+.admin-side .nav-group>summary{list-style:none;display:flex;align-items:center;justify-content:space-between;padding:.4rem .65rem;font-size:.72rem;font-weight:750;letter-spacing:.08em;text-transform:uppercase;color:#94a3b8;cursor:pointer;border-radius:.5rem;min-height:36px}
+.admin-side .nav-group>summary::-webkit-details-marker{display:none}
+.admin-side .nav-group>summary:hover{color:#e2e8f0;background:rgba(255,255,255,.05)}
+.admin-quick-links .btn{min-height:36px;padding:.35rem .75rem;font-size:.82rem;white-space:nowrap}
+.tile-link{transition:transform .2s var(--ease),box-shadow .2s var(--ease),border-color .2s var(--ease)}
+.tile-link:hover{transform:translateY(-2px);box-shadow:var(--sh-2);border-color:#93c5fd}
+.workflow-shortcuts{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:.7rem}
+.workflow-shortcut{display:flex;flex-direction:column;gap:.2rem;padding:.85rem 1rem;border:1px solid var(--line);border-radius:.85rem;background:#f8fafc;color:var(--ink);text-decoration:none;transition:border-color .2s,background .2s,transform .2s}
+.workflow-shortcut:hover{background:#eff6ff;border-color:#93c5fd;transform:translateY(-1px);color:var(--ink)}
+.workflow-shortcut strong{font-size:.92rem;font-weight:700;color:var(--accent-d)}
+.workflow-shortcut span{font-size:.8rem;color:var(--muted);line-height:1.35}
+.emp-shell-head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:.85rem 1.25rem;padding:1.1rem 1.25rem;background:#fff;border:1px solid var(--line);border-radius:var(--radius-lg);box-shadow:var(--sh-1);margin-bottom:1rem}
+.emp-tabs{display:flex;flex-wrap:wrap;gap:.4rem;padding:.45rem;background:#f8fafc;border:1px solid var(--line);border-radius:var(--radius-lg);margin-bottom:1.25rem}
+.emp-tabs .nav-link{font-size:.88rem;padding:.45rem .85rem;min-height:40px;display:inline-flex;align-items:center;white-space:nowrap}
+.job-queue-card{border-left:4px solid #16a34a}
+.job-active-card{border-left:4px solid var(--accent)}
+.onb-stepper{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:.45rem;margin-bottom:1.25rem}
+.onb-stepper .nav-item{min-width:0}
+.onb-stepper .nav-link{display:block;width:100%;text-align:center;font-size:.82rem;padding:.5rem .45rem;border:1px solid var(--line);background:#fff;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.onb-stepper .nav-link.active{background:var(--accent);color:#fff;border-color:var(--accent)}
+.onb-stepper .nav-link.done{background:#ecfdf5;color:#15803d;border-color:#bbf7d0}
+@media(max-width:767.98px){
+  .emp-shell-head{padding:.9rem 1rem}
+  .emp-shell-actions{width:100%;display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:.45rem}
+  .emp-tabs{flex-wrap:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:thin}
+  .emp-tabs .nav-link{flex:0 0 auto;min-height:44px}
+  .onb-stepper{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .workflow-shortcuts{grid-template-columns:1fr}
+  .admin-body .admin-view .btn-sm,.admin-body .admin-view .btn-primary,.emp-shell-actions .btn{min-height:44px}
+}

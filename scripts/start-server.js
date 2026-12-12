@@ -50,7 +50,7 @@ async function main() {
     templates: createTemplates(config.siteUrl),
     notifyEmail: config.notifyEmail,
     siteUrl: config.siteUrl,
-    alertCooldownMs: Math.max(30_000, Number(process.env.ADMIN_ALERT_COOLDOWN_MS) || 5 * 60_000)
+    alertCooldownMs: Math.max(30_000, Number(process.env.ADMIN_ALERT_COOLDOWN_MS) || 60 * 60_000)
   });
   const intervalMs = Math.max(1000, Number(process.env.HEALTH_CHECK_INTERVAL_MS) || 5000);
   const failureLimit = Math.max(1, Number(process.env.HEALTH_FAILURE_LIMIT) || 3);

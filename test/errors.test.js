@@ -43,3 +43,29 @@ test('error log: records browser and server errors, hides secrets and is admin-o
     assert.equal((await (await fetch(base + '/api/admin/errors?days=1', { headers: { Cookie: cookie } })).json()).errors.length, 1);
   } finally { server.close(); fs.rmSync(dataDir, { recursive: true, force: true }); }
 });
+
+test('error alerts only email admin for actionable server/process errors, not browser noise', async () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bbs-errors-quiet-'));
+  const sent = [];
+  const operations = {
+    problems: [],
+    problem(event, details) { this.problems.push({ event, details }); sent.push(details); },
+    log() {},
+    close() {}
+  };
+  const server = createServer({ dataDir, siteUrl: 'http://localhost', adminEmails: ['admin@example.com'], mailer: async () => {}, operations });
+  await new Promise(resolve => server.listen(0, resolve));
+  const base = `http://localhost:${server.address().port}`;
+  try {
+    const res = await fetch(`${base}/api/client-error`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ kind: 'network_error', level: 'error', message: 'GET /api/employee/alerts failed: Failed to fetch' })
+    });
+    assert.equal(res.status, 202);
+    assert.equal(sent.length, 0);
+    server.errors.record({ source: 'server', kind: 'request_failed', level: 'error', message: 'Real server crash' });
+    assert.equal(sent.length, 1);
+    assert.equal(sent[0].source, 'server');
+  } finally { server.close(); fs.rmSync(dataDir, { recursive: true, force: true }); }
+});

@@ -126,23 +126,34 @@
     ['Admin', ['users', 'security', 'errors', 'settings']]
   ];
   const openGroups = new Set(['Overview', 'Work']);
+  let navFilter = '';
   const renderNav = current => {
     const nav = $('#admin-nav'); nav.replaceChildren();
+    const q = navFilter.trim().toLowerCase();
     for (const [name, ids] of GROUPS) {
+      const visibleIds = q ? ids.filter(id => {
+        const sec = SECTIONS.find(x => x[0] === id);
+        return sec && (`${sec[0]} ${sec[1]} ${name}`).toLowerCase().includes(q);
+      }) : ids;
+      if (!visibleIds.length) continue;
       if (ids.includes(current)) openGroups.add(name);
-      const total = ids.reduce((t, id) => t + (badges[id] || 0), 0);
-      const d = el('details', { class: 'nav-group', open: openGroups.has(name) ? '' : null, ontoggle: () => { d.open ? openGroups.add(name) : openGroups.delete(name); } },
+      const total = visibleIds.reduce((t, id) => t + (badges[id] || 0), 0);
+      const d = el('details', { class: 'nav-group', open: (q || openGroups.has(name)) ? '' : null, ontoggle: () => { if (!q) { d.open ? openGroups.add(name) : openGroups.delete(name); } } },
         el('summary', {}, el('span', { text: name }), total ? el('span', { class: 'nav-badge', text: String(total) }) : null));
-      for (const id of ids) {
+      for (const id of visibleIds) {
         const [, label, glyph] = SECTIONS.find(x => x[0] === id), n = badges[id];
         d.append(el('a', { class: `nav-link${id === current ? ' active' : ''}`, href: `#${id}`, 'aria-current': id === current ? 'page' : null }, el('span', { 'aria-hidden': 'true', text: glyph }), label, n ? el('span', { class: 'nav-badge', text: String(n) }) : null));
       }
       nav.append(d);
     }
+    if (!nav.children.length) nav.append(el('p', { class: 'small text-white-50 px-2 py-2 mb-0', text: 'No matching sections.' }));
   };
 
   // ---------- Dashboard & visitors
-  const tile = (cls, n, l) => el('div', { class: 'col-6 col-lg-3' }, el('div', { class: `tile ${cls}` }, el('div', { class: 'n', text: String(n) }), el('div', { class: 'l', text: l })));
+  const tile = (cls, n, l, href = '') => el('div', { class: 'col-6 col-lg-3' },
+    href
+      ? el('a', { class: `tile tile-link ${cls} text-decoration-none d-block`, href }, el('div', { class: 'n', text: String(n) }), el('div', { class: 'l', text: l }))
+      : el('div', { class: `tile ${cls}` }, el('div', { class: 'n', text: String(n) }), el('div', { class: 'l', text: l })));
   function chart(series) {
     const W = 640, H = 220, P = 28, max = Math.max(4, ...series.map(s => s.views));
     const x = i => P + i * (W - 2 * P) / Math.max(1, series.length - 1), y = v => H - P - v / max * (H - 2 * P);
@@ -162,10 +173,25 @@
 
   const dashboard = async () => {
     const s = await api('/api/admin/stats'), c = s.counts;
-    badges = { hr: badges.hr, contacts: c.newContacts, support: c.openTickets, reviews: c.pendingReviews };
+    badges = { hr: badges.hr, location: badges.location, errors: badges.errors, contacts: c.newContacts, support: c.openTickets, reviews: c.pendingReviews };
+    const quickWorkflows = panel('Daily workflows', el('div', { class: 'workflow-shortcuts' },
+      el('a', { class: 'workflow-shortcut', href: '/estimator/#new' }, el('strong', { text: '1. Create Estimate' }), el('span', { text: 'Quote Good/Better/Best options with auto-math' })),
+      el('a', { class: 'workflow-shortcut', href: '#jobs' }, el('strong', { text: '2. Queue & Dispatch Job' }), el('span', { text: 'Send to matched crew or auto-assign evenly' })),
+      el('a', { class: 'workflow-shortcut', href: '#hr' }, el('strong', { text: `3. HR & Hiring${badges.hr ? ` (${badges.hr} new)` : ''}` }), el('span', { text: 'Review ranked applicants & send onboarding' })),
+      el('a', { class: 'workflow-shortcut', href: '#contacts' }, el('strong', { text: `4. New Leads${c.newContacts ? ` (${c.newContacts})` : ''}` }), el('span', { text: 'Convert inquiries into customers & quotes' })),
+      el('a', { class: 'workflow-shortcut', href: '#live' }, el('strong', { text: '5. Live Crew & Clock' }), el('span', { text: 'Check active shifts, GPS check-ins & alerts' })),
+      el('a', { class: 'workflow-shortcut', href: '/employee/' }, el('strong', { text: 'Employee Portal' }), el('span', { text: 'Open field job queue, training & SOP guides' }))));
     view.replaceChildren(
-      el('div', { class: 'row g-3 mb-4' }, tile('t1', c.newContacts, 'New contacts'), tile('t2', c.openTickets, 'Open support requests'), tile('t3', c.pendingReviews, 'Reviews to approve'), tile('t4', c.placeholders, 'Placeholder images to replace'),
-        tile('t5', c.threads, 'Forum topics'), tile('t6', c.users, 'Registered users'), tile('t1', c.reviews, 'Published reviews'), tile('t2', c.projects, 'Projects shown')),
+      quickWorkflows,
+      el('div', { class: 'row g-3 mb-4' },
+        tile('t1', c.newContacts, 'New contacts', '#contacts'),
+        tile('t2', c.openTickets, 'Open support requests', '#support'),
+        tile('t3', c.pendingReviews, 'Reviews to approve', '#reviews'),
+        tile('t4', c.placeholders, 'Placeholder images', '#images'),
+        tile('t5', c.threads, 'Forum topics', '#forum'),
+        tile('t6', c.users, 'Registered users', '#users'),
+        tile('t1', c.reviews, 'Published reviews', '#reviews'),
+        tile('t2', badges.errors || 0, 'Open errors (in log)', '#errors')),
       panel('Visits (last 30 days)', chart(s.series), el('p', { class: 'mb-1 mt-2 fw-semibold', text: `${s.series.reduce((a, d) => a + d.views, 0)} views, ${s.series.reduce((a, d) => a + d.visitors, 0)} visitor-days, ${Math.round(s.series.reduce((a, d) => a + d.views, 0) / Math.max(1, s.series.length))} views per day on average.` }), el('p', { class: 'small text-muted mb-0', text: 'Purple: page views. Pink: unique visitors per day. Statistics only record visits while visit statistics are turned on in Settings.' })),
       panel('Core Web Vitals (last 28 days)', ...(s.webVitals?.length ? s.webVitals.map(m => {
         const good = m.p75 <= m.target;
@@ -1273,11 +1299,28 @@
     $('#admin-app').hidden = false; $('#admin-login').hidden = true; $('#login-retry').hidden = true;
     $('#admin-user').textContent = me.email;
     try {
-      const [hr, loc] = await Promise.all([api('/api/admin/hr'), api(`/api/admin/location?from=${new Date().toISOString().slice(0, 10)}&to=${new Date().toISOString().slice(0, 10)}`)]);
-      if (generation === authGeneration) { badges.hr = hr.pipeline.new; badges.location = loc.unacknowledged; }
+      const [hr, loc, errSum] = await Promise.all([
+        api('/api/admin/hr'),
+        api(`/api/admin/location?from=${new Date().toISOString().slice(0, 10)}&to=${new Date().toISOString().slice(0, 10)}`),
+        api('/api/admin/errors?days=7&limit=1').catch(() => null)
+      ]);
+      if (generation === authGeneration) {
+        badges.hr = hr.pipeline.new;
+        badges.location = loc.unacknowledged;
+        badges.errors = errSum?.summary?.open || 0;
+      }
     } catch (e) {
       if (e?.status === 401) { showLogin('Your session expired. Sign in again to continue.'); return; }
       if (e?.kind !== 'stale') toast(describeError(e), e?.kind === 'validation' ? 'warning' : 'danger', () => boot());
+    }
+    const navSearch = $('#admin-nav-search');
+    if (navSearch && !navSearch.dataset?.bound) {
+      if (navSearch.dataset) navSearch.dataset.bound = '1';
+      navSearch.addEventListener('input', () => {
+        navFilter = navSearch.value || '';
+        const key = location.hash.slice(1).split('/')[0];
+        renderNav(routes[key] ? key : 'dashboard');
+      });
     }
     if (generation === authGeneration) route();
   }

@@ -193,9 +193,17 @@
     const current = !s.steps.personal ? 'personal' : !s.steps.tax ? 'tax' : !s.steps.contract ? 'contract' : !s.steps.experience ? 'experience' : 'training';
     const idx = STEPS.findIndex(x => x[0] === current);
     const body = current === 'personal' ? personal(ctx, s) : current === 'tax' ? tax(ctx, s) : current === 'contract' ? contract(ctx, s) : current === 'experience' ? experienceForm(ctx, s) : s.stage === 'review' ? waiting(ctx, s) : training(ctx, s);
+    const pct = Math.min(100, Math.round(((idx + 1) / STEPS.length) * 100));
     root.className = '';
-    root.replaceChildren(el('div', { class: 'd-flex flex-wrap justify-content-between align-items-center gap-3 mb-3' }, el('div', {}, el('h2', { class: 'h3 mb-0', text: `Welcome, ${s.profile.name.split(' ')[0]}` }), el('span', { class: 'text-muted', text: 'Finish these steps to unlock the app. Your progress is saved.' })), el('button', { type: 'button', class: 'btn btn-sm btn-outline-dark', text: 'Sign out', onclick: signOut })),
-      el('ol', { class: 'nav nav-pills mb-4 flex-wrap onboard-steps' }, STEPS.map(([k, label], i) => el('li', { class: 'nav-item' }, el('span', { class: `nav-link${i === idx ? ' active' : ''}${i < idx ? ' done' : ''}`, 'aria-current': i === idx ? 'step' : null, text: `${i < idx ? '\u2713 ' : ''}${i + 1}. ${label}` })))),
+    root.replaceChildren(
+      el('div', { class: 'emp-shell-head' },
+        el('div', {},
+          el('div', { class: 'd-flex flex-wrap align-items-center gap-2' },
+            el('h2', { class: 'h4 mb-0', text: `Welcome, ${s.profile.name.split(' ')[0]}` }),
+            el('span', { class: 'badge text-bg-primary', text: `Step ${idx + 1} of ${STEPS.length} (${pct}%)` })),
+          el('div', { class: 'small text-muted mt-1', text: 'Complete these steps to unlock the app, training, and job queue. Progress saves automatically.' })),
+        el('button', { type: 'button', class: 'btn btn-sm btn-outline-dark', text: 'Sign out', onclick: signOut })),
+      el('ol', { class: 'nav nav-pills onb-stepper onboard-steps' }, STEPS.map(([k, label], i) => el('li', { class: 'nav-item' }, el('span', { class: `nav-link${i === idx ? ' active' : ''}${i < idx ? ' done' : ''}`, 'aria-current': i === idx ? 'step' : null, text: `${i < idx ? '\u2713 ' : ''}${i + 1}. ${label}` })))),
       status, current === 'training' && s.stage === 'review' ? body : el('div', { class: 'card card-body' }, body));
   }
 

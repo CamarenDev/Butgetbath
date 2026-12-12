@@ -12,12 +12,26 @@
     <div class="offcanvas-header d-lg-none"><span class="brand"><img src="/favicon.svg" alt="" width="32" height="32"><span>Budget Bath <b>Admin</b></span></span><button type="button" class="btn-close btn-close-white" data-bs-dismiss="offcanvas" data-bs-target="#side" aria-label="Close"></button></div>
     <div class="offcanvas-body flex-column">
       <a class="brand d-none d-lg-block" href="#dashboard"><img src="/favicon.svg" alt="" width="32" height="32"><span>Budget Bath <b>Admin</b></span></a>
-      <nav id="admin-nav" class="nav flex-column gap-1 mt-lg-4" aria-label="Sections"></nav>
+      <div class="px-1 mt-2 mt-lg-3 mb-2">
+        <label class="visually-hidden" for="admin-nav-search">Filter menu</label>
+        <input id="admin-nav-search" class="form-control form-control-sm admin-nav-search" type="search" placeholder="Jump to section…" autocomplete="off">
+      </div>
+      <nav id="admin-nav" class="nav flex-column gap-1" aria-label="Sections"></nav>
       <div class="mt-auto pt-4 small side-foot"><div class="mb-2" data-lang-switch></div><a href="/" target="_blank" rel="noopener">View website &#8599;</a><br><button type="button" class="btn btn-link p-0" id="logout">Sign out</button></div>
     </div>
   </aside>
   <div class="admin-main">
-    <header class="admin-top"><button class="btn btn-light d-lg-none" type="button" data-bs-toggle="offcanvas" data-bs-target="#side" aria-controls="side" aria-label="Open menu">&#9776;</button><h1 id="admin-title" class="h4 mb-0">Dashboard</h1><span class="ms-auto small text-muted" id="admin-user"></span></header>
+    <header class="admin-top">
+      <button class="btn btn-light d-lg-none" type="button" data-bs-toggle="offcanvas" data-bs-target="#side" aria-controls="side" aria-label="Open menu">&#9776;</button>
+      <h1 id="admin-title" class="h4 mb-0">Dashboard</h1>
+      <div class="admin-quick-links ms-auto d-none d-md-flex align-items-center gap-2">
+        <a class="btn btn-sm btn-primary" href="/estimator/#new">+ New Estimate</a>
+        <a class="btn btn-sm btn-outline-primary" href="#jobs">+ Job</a>
+        <a class="btn btn-sm btn-outline-secondary" href="#hr">HR</a>
+        <a class="btn btn-sm btn-outline-secondary" href="/employee/">Employee Portal</a>
+      </div>
+      <span class="small text-muted" id="admin-user"></span>
+    </header>
     <main id="view" class="admin-view" tabindex="-1" aria-live="polite" aria-atomic="false"></main>
   </div>
 </div>
