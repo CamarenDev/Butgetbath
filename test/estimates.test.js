@@ -395,5 +395,19 @@ test('estimator tier proposals, bulk catalog, CSV export and CRM pipeline bridge
     const custDetail = await call('GET', `/api/admin/customers/${promoted.data.customerId}`);
     assert.equal(custDetail.res.status, 200);
     assert.equal(custDetail.data.estimates.length, 3);
+
+    // Duplicate email in newCustomer cleanly links the existing customer instead of throwing UNIQUE constraint failed
+    const dupEst = await call('POST', '/api/estimator/estimates', { title: 'Repeat customer bath', newCustomer: { name: 'Jordan Lee', email: '  JORDAN@EXAMPLE.COM ', phone: '', address: '220 Oak Ave' }, wizard: { bathType: 'hall', tier: 'good', length: 8, width: 5, shower: 'tub_surround', showerStyle: 'prefab', flooring: 'lvp', toiletMode: 'replace', vanities: 1, demo: true } });
+    assert.equal(dupEst.res.status, 201);
+    assert.equal((await call('GET', `/api/estimator/estimates/${dupEst.data.id}`)).data.customer.id, promoted.data.customerId);
+    const dupTiers = await call('POST', '/api/estimator/estimates/tiers', { title: 'Repeat tier quote', newCustomer: { name: 'Jordan Lee', email: 'jordan@example.com' }, wizard: { bathType: 'full', tier: 'better', length: 8, width: 5, shower: 'walk_in' } });
+    assert.equal(dupTiers.res.status, 201);
+    assert.ok(dupTiers.data.primaryId);
+
+    // Budget calibration sanity check: standard 5x8 bath stays realistic for lower-to-medium budgets
+    assert.ok(adv.data.tierOptions[0].totalCents < 1400000 && adv.data.tierOptions[1].totalCents < 1750000);
+    const pdfCheck = await call('POST', '/api/estimator/advice/pdf', { title: 'Check PDF', inputs: { bathType: 'full', tier: 'better', length: 8, width: 5, ceilingHeight: 8, shower: 'walk_in' } });
+    assert.equal(pdfCheck.res.status, 200);
+    assert.ok(pdfCheck.data.includes('Estimated total'));
   } finally { await new Promise(resolve => server.close(resolve)); try { fs.rmSync(dataDir, { recursive: true, force: true }); } catch {} }
 });

@@ -367,7 +367,7 @@
       parking: select('Parking', [['onsite', 'Driveway or lot at the door'], ['street', 'Street parking only']], 'onsite'),
       supplyMode: select('How supplies get to the site', [['own', 'Our truck'], ['rental', 'Rent a truck or van'], ['supplier', 'Supplier delivers'], ['customer', 'Customer supplies materials']], 'own'),
       supplyTrips: field('Supply runs (blank = estimate)', { type: 'number', inputmode: 'numeric', min: '0', max: '40' }),
-      debrisMode: select('Demo debris and garbage', [['dumpster', 'We rent a dumpster'], ['haul', 'We haul it away in our truck'], ['junk', 'Junk removal service'], ['customer', 'Customer removes it']], 'dumpster'),
+      debrisMode: select('Demo debris and garbage', [['', 'Auto (truck haul for small baths, dumpster for full gut)'], ['haul', 'We haul it away in our truck'], ['dumpster', 'We rent a dumpster'], ['junk', 'Junk removal service'], ['customer', 'Customer removes it']], ''),
       cleanupBy: select('Final cleanup', [['us', 'We do the final clean'], ['service', 'Hire a cleaning service'], ['customer', 'Customer cleans']], 'us'),
       driveMiles: field('Drive to the customer (miles one way)', { type: 'number', inputmode: 'decimal', min: '0', max: '300', value: '15' }),
       driveMinutes: field('Drive time one way (minutes, blank = estimate)', { type: 'number', inputmode: 'numeric', min: '0', max: '360' }),
@@ -401,7 +401,7 @@
     const insightRows = i => {
       const m = c => usd(c), li = (t, list) => list && list.length ? el('details', { class: 'mb-1' }, el('summary', { class: 'fw-bold', text: t }), el('ul', { class: 'mb-1' }, list.map(x => el('li', { text: x })))) : null;
       return [el('h4', { class: 'h6', text: `AI insights (${i.confidence.score}% confidence, likely ${m(i.confidence.lowCents)} to ${m(i.confidence.highCents)})` }), el('p', { class: 'mb-1', text: i.summary }),
-        li('Good / better / best', (i.tiers || []).map(t => `${t.tier}: ${m(t.costCents)} cost`)), li('Risks and exposure', i.risks.map(r => `${r.name}: up to ${m(r.exposureCents)}. ${r.why}`)),
+        li('Internal cost by tier', (i.tiers || []).map(t => `${t.tier}: ${m(t.costCents)} contractor cost`)), li('Risks and exposure', i.risks.map(r => `${r.name}: up to ${m(r.exposureCents)}. ${r.why}`)),
         li('Margin and benchmark', [`Gross margin ${i.margin.grossPct}% (${m(i.margin.grossCents)}), ${m(i.margin.perLaborHourCents)} per labor hour`, i.benchmark ? `$${i.benchmark.perSf} per sq ft, ${i.benchmark.flag} vs typical` : null, `Biggest cost drivers: ${i.drivers.map(d => `${d.section} ${d.pct}%`).join(', ')}`, `A 10% swing: materials ${m(i.sensitivity.materials10Cents)}, labor ${m(i.sensitivity.labor10Cents)}`, i.priceAge.note]),
         li('Ways to save', i.valueEngineering), li('Order early (lead times)', i.leadTimes.map(l => `${l.note} (about ${l.days} business days)`)),
         li('Payment milestones', i.payments.map(p => `${p.name}: ${m(p.cents)}`)), li('Code and inspections', [...i.code, ...i.inspections]),
@@ -528,20 +528,96 @@
     const hasShower = () => wet() && w.shower.ctl.value !== 'none';
     const aiOn = boot_.aiPhotos !== false;
     if (!aiOn) analyzeBtn.disabled = true;
+    const mathCard = el('div', { class: 'est-callout mb-3' });
+    const showerMathCard = el('div', { class: 'est-callout mb-3' });
+    const finishMathCard = el('div', { class: 'est-callout mb-3' });
+    const siteMathCard = el('div', { class: 'est-callout mb-3' });
+    const r2 = n => Math.round(n * 100) / 100;
+    const inchInput = field('Inches → feet helper', { type: 'number', inputmode: 'decimal', min: '0', max: '720', placeholder: 'Type inches, e.g. 60' });
+    const applyInch = (targetCtl, lbl) => btn(lbl, () => {
+      const inc = Number(inchInput.ctl.value);
+      if (!(inc > 0)) return;
+      targetCtl.value = String(r2(inc / 12));
+      saveDraft(); showWarn(); refreshMath(); refresh();
+    }, 'btn-sm btn-outline-secondary');
+    const refreshMath = () => {
+      const L = Number(w.length.ctl.value) || 0, W = Number(w.width.ctl.value) || 0, H = Number(w.ceilingHeight.ctl.value) || 8;
+      const typedFloor = Number(w.floorSf.ctl.value);
+      const calcFloor = L > 0 && W > 0 ? r2(L * W) : 0;
+      const effFloor = typedFloor > 0 ? typedFloor : calcFloor;
+      const perim = L > 0 && W > 0 ? r2(2 * (L + W)) : Math.round(4 * Math.sqrt(effFloor || 0));
+      const grossWalls = r2(perim * H);
+      const shType = w.shower.ctl.value, shStyle = w.showerStyle.ctl.value;
+      const sL = Number(w.showerLength.ctl.value) || 5, sW = Number(w.showerWidth.ctl.value) || (shType === 'walk_in' ? 3 : 2.67);
+      const tileH = shType === 'walk_in' ? Math.min(8, Math.max(6, H - 0.5)) : 6.5;
+      const estShowerWall = shType === 'none' || shStyle === 'prefab' ? 0 : Math.round((sL + 2 * sW) * tileH);
+      const effWallTile = Number(w.wallTileSf.ctl.value) > 0 ? Number(w.wallTileSf.ctl.value) : estShowerWall;
+      const wins = Math.round(Number(w.windowCount.ctl.value) || 0);
+      const paintWall = Math.max(0, Math.round(grossWalls - effWallTile - 21 - wins * 15));
+      const floorOrder = Math.ceil(effFloor * 1.12);
+      setKids(mathCard,
+        el('div', { class: 'fw-bold mb-1', text: 'Room math (updates as you type)' }),
+        el('div', { class: 'small', text: `Floor: ${effFloor} sq ft (order ${floorOrder} sq ft w/ 12% waste \u2248 ${Math.ceil(floorOrder / 12)} boxes @ 12 sf) \u00b7 Perimeter: ${perim} lf` }),
+        el('div', { class: 'small text-muted mt-1', text: `Gross walls: ${grossWalls} sq ft (${H} ft ceiling) \u00b7 Paintable walls after door/shower/windows: ~${paintWall} sq ft` }));
+      const shOrder = Math.ceil(effWallTile * 1.12);
+      const trimLf = effWallTile > 0 ? Math.round(Math.sqrt(effWallTile) * 2) : 0;
+      setKids(showerMathCard,
+        el('div', { class: 'fw-bold mb-1', text: 'Shower & tile math helper' }),
+        el('div', { class: 'small', text: shType === 'none' ? 'No shower or tub selected.' : shStyle === 'prefab' ? `Footprint ${sL} \u00d7 ${sW} ft (${r2(sL * sW)} sq ft) \u2014 prefab base & surround (no wall tile needed).` : `Back + 2 side walls: (${sL} + 2\u00d7${sW}) \u00d7 ${tileH} ft = ${estShowerWall} sq ft \u00b7 Order w/ 12% waste: ${shOrder} sq ft (\u2248 ${Math.ceil(shOrder / 12)} boxes) \u00b7 Edge trim ~${trimLf} lf` }),
+        estShowerWall > 0 ? el('div', { class: 'd-flex flex-wrap gap-2 mt-2' },
+          btn(`Fill ${estShowerWall} sq ft`, () => { w.wallTileSf.ctl.value = String(estShowerWall); saveDraft(); refreshMath(); refresh(); }, 'btn-sm btn-outline-primary'),
+          w.wallTileSf.ctl.value ? btn('Auto-calc', () => { w.wallTileSf.ctl.value = ''; saveDraft(); refreshMath(); refresh(); }, 'btn-sm btn-outline-secondary') : null) : null);
+      const totalTileSf = (w.flooring.ctl.value === 'tile' ? effFloor : 0) + (shStyle === 'tile' ? effWallTile : 0);
+      const tileWastePct = w.tilePattern.ctl.value === 'herringbone' ? 20 : w.tilePattern.ctl.value === 'diagonal' ? 15 : 12;
+      const totalOrderTile = Math.ceil(totalTileSf * (1 + tileWastePct / 100));
+      const cfm = Math.max(50, Math.ceil((effFloor || 40) / 10) * 10 + (shType === 'walk_in' ? 20 : 0));
+      setKids(finishMathCard,
+        el('div', { class: 'fw-bold mb-1', text: 'Quick material & code math' }),
+        el('div', { class: 'small', text: `${totalTileSf ? `Total tile area: ${totalTileSf} sq ft (+${tileWastePct}% = ${totalOrderTile} sq ft, ~${Math.ceil(totalOrderTile / 12)} boxes of 12 sf) \u00b7 ` : ''}Min exhaust fan: ${cfm} CFM` }));
+      const dm = Number(lgf.driveMiles.ctl.value) || 0;
+      setKids(siteMathCard,
+        el('div', { class: 'small', text: `Round trip: ${r2(dm * 2)} mi (${Math.max(1, Math.round(dm * 2))} min est. each way) \u00b7 Site visits: ${Number(lgf.siteVisits.ctl.value) || 0}` }));
+    };
+    const presetRow = (label, items) => el('div', { class: 'd-flex flex-wrap align-items-center gap-2 mb-3' },
+      el('span', { class: 'small fw-bold text-muted', text: label }),
+      ...items.map(([txt, fn]) => btn(txt, () => { fn(); saveDraft(); showWarn(); refreshMath(); refresh(); }, 'btn-sm btn-outline-primary')));
     const stages = {
       room: () => [roomCards(), el('details', { class: 'est-more' }, el('summary', { text: `Have photos? Let the AI read the room (${aiOn ? 'optional' : 'server AI key not configured'})` }),
         !aiOn ? el('p', { class: 'small text-warning-emphasis mb-2', text: 'AI photo analysis is off (AI_API_KEY is not set on the server). Choose a room above and enter measurements in Step 2.' }) : null,
         note('Take 1 to 4 photos. The AI fills in the questions that follow and flags hidden risks. Always check its answers and measure on site.'), photos, consent.wrap, analyzeBtn, findings)],
       general: () => [note('Use reusable assemblies for common work, or add any material, labor, equipment, subcontractor or other cost. Add each room or area as a separate section.'), generalBox],
-      size: () => [note('Measure the room wall to wall. The estimator uses these for flooring, wall area, paint, demo and debris.'), grid([w.length, w.width, w.ceilingHeight]), w.floorSf.wrap],
-      details: () => [note('Now the other sizes in the room. Leave a box blank and the estimator works it out from the room size.'),
-        ...(hasShower() ? [sect('Shower or tub'), grid([w.showerLength, w.showerWidth, w.wallTileSf])] : []), sect('Walls and openings'), grid([w.windowCount, w.wainscotSf]), ...(wet() ? [sect('Vanity'), grid([w.vanityType, w.vanities])] : [])],
+      size: () => [note('Measure the room wall to wall. Use a preset or enter feet (or convert inches below).'),
+        presetRow('Quick sizes:', [
+          ['5\u00d78 Hall (40 sf)', () => { w.length.ctl.value = '8'; w.width.ctl.value = '5'; w.ceilingHeight.ctl.value = '8'; w.floorSf.ctl.value = ''; }],
+          ['5\u00d710 Tub (50 sf)', () => { w.length.ctl.value = '10'; w.width.ctl.value = '5'; w.ceilingHeight.ctl.value = '8'; w.floorSf.ctl.value = ''; }],
+          ['8\u00d710 Primary (80 sf)', () => { w.length.ctl.value = '10'; w.width.ctl.value = '8'; w.ceilingHeight.ctl.value = '8'; w.floorSf.ctl.value = ''; }],
+          ['4\u00d76 Powder (24 sf)', () => { w.length.ctl.value = '6'; w.width.ctl.value = '4'; w.ceilingHeight.ctl.value = '8'; w.floorSf.ctl.value = ''; }]
+        ]),
+        grid([w.length, w.width, w.ceilingHeight]), w.floorSf.wrap,
+        el('div', { class: 'd-flex flex-wrap align-items-end gap-2 mb-3' }, el('div', { style: 'min-width:11rem;flex:1' }, inchInput.wrap), applyInch(w.length.ctl, 'Set Length'), applyInch(w.width.ctl, 'Set Width')),
+        mathCard],
+      details: () => [note('Now the other sizes in the room. Pick a common alcove/walk-in size or leave a box blank to auto-calculate.'),
+        ...(hasShower() ? [sect('Shower or tub'),
+          presetRow('Common sizes:', [
+            ['32\u00d760" Alcove', () => { w.showerLength.ctl.value = '5'; w.showerWidth.ctl.value = '2.67'; }],
+            ['36\u00d736" Corner', () => { w.showerLength.ctl.value = '3'; w.showerWidth.ctl.value = '3'; }],
+            ['48\u00d736" Walk-in', () => { w.showerLength.ctl.value = '4'; w.showerWidth.ctl.value = '3'; }],
+            ['60\u00d736" Walk-in', () => { w.showerLength.ctl.value = '5'; w.showerWidth.ctl.value = '3'; }]
+          ]),
+          grid([w.showerLength, w.showerWidth, w.wallTileSf]), showerMathCard] : []),
+        sect('Walls and openings'), grid([w.windowCount, w.wainscotSf]), ...(wet() ? [sect('Vanity'), grid([w.vanityType, w.vanities])] : [])],
       updates: () => [note('Choose what is being replaced or upgraded.'), grid([w.tier]), ...(wet() ? [sect('Shower and tub'), grid([w.shower, w.showerStyle, w.glassType, w.tilePattern]), ...tg('niche', 'bench', 'curbless', 'newTub')] : []),
-        sect('Floor and fixtures'), grid([w.flooring, w.toiletMode]), ...tg('heatedFloor', 'fan', 'lighting', 'paint')],
+        sect('Floor and fixtures'), grid([w.flooring, w.toiletMode]), ...tg('heatedFloor', 'fan', 'lighting', 'paint'), finishMathCard],
       depth: () => [note('How far into the room do we have to go? This decides demolition, framing and what has to be rebuilt before the finish work.'), dp.walls.wrap, dp.floor.wrap, w.ceilingWork.wrap, grid([w.level, w.condition]), w.homeYear.wrap,
         el('p', { class: 'est-callout', text: 'Tip: choose "level" when the floor is out of flat before tile or vinyl, and "cut out and replace the plywood" when it is soft, stained or water damaged.' })],
       extras: () => [note('Everything else needed to finish the job. Pick whatever applies; the estimator adds the labor, materials, tool rental and cure times.'), sect('Prep and structure'), ...tg('framing', 'insulation', 'soundproof'), sect('Plumbing and electrical'), ...tg('plumbingChanges', 'electricalChanges'), sect('Paperwork and options'), ...tg('permit', 'suggestUpgrades')],
-      site: () => [note('Where is the job and how does the crew get to it?'), w.city.wrap, startDate.wrap, lgBox],
+      site: () => [note('Where is the job and how does the crew get to it?'), w.city.wrap, startDate.wrap,
+        presetRow('Distance presets:', [
+          ['Local (10 mi)', () => { lgf.driveMiles.ctl.value = '10'; lgf.driveMinutes.ctl.value = ''; }],
+          ['Suburban (15 mi)', () => { lgf.driveMiles.ctl.value = '15'; lgf.driveMinutes.ctl.value = ''; }],
+          ['Extended (25 mi)', () => { lgf.driveMiles.ctl.value = '25'; lgf.driveMinutes.ctl.value = ''; }]
+        ]),
+        siteMathCard, lgBox],
       customer: () => [title.wrap, picked, search.wrap, el('div', { class: 'list-group mb-3' }, customerResults), el('details', { class: 'est-more' }, el('summary', { text: 'Or add a new customer' }), ...Object.values(nc).map(f => f.wrap)), note('You can also skip this and attach a customer later.')],
       tasks: () => [note('Enter a quantity for each task that applies. Open a group to see its tasks.'), handymanBox],
       access: () => [lgBox],
@@ -567,6 +643,7 @@
         el('span', { class: 'est-step-n', text: i < cur ? '\u2713' : String(i + 1) }), el('span', { class: 'est-step-t', text: n })))));
       const head = [el('p', { class: 'est-kicker', text: `Step ${cur + 1} of ${defs.length}` }), el('h2', { class: 'est-q', text: question })];
       setKids(stage, el('div', { class: key === 'review' ? '' : 'est-card' }, head, WHY[key] ? el('p', { class: 'est-why', text: `Why we ask: ${WHY[key]}` }) : null, stages[key](), key === 'review' ? reviewTools() : null));
+      refreshMath();
       if (cur === 0) stage.prepend(drafted);
       if (key === 'size' || key === 'details') stage.prepend(warnBox);
       setKids(nav, cur > 0 ? el('button', { type: 'button', class: 'btn btn-outline-secondary btn-lg', text: '\u2190 Back', onclick: () => go(cur - 1) }) : el('span'), last ? el('span') : el('button', { type: 'button', class: 'btn btn-primary btn-lg', text: `Next: ${defs[cur + 1][0]} \u2192`, onclick: () => go(cur + 1) }));
@@ -628,7 +705,7 @@
         saveDraft();
       }).catch(() => {});
     }
-    stage.addEventListener('input', () => { saveDraft(); showWarn(); }); stage.addEventListener('change', saveDraft);
+    stage.addEventListener('input', () => { saveDraft(); showWarn(); refreshMath(); }); stage.addEventListener('change', () => { saveDraft(); refreshMath(); });
     stage.addEventListener('keydown', e => {
       if (e.key !== 'Enter' || e.target.tagName !== 'INPUT' || e.target.type === 'checkbox' || cur >= stepDefs().length - 1) return;
       e.preventDefault(); go(cur + 1);
