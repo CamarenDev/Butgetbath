@@ -461,3 +461,70 @@ h2:hover .heading-anchor,h3:hover .heading-anchor,.heading-anchor:focus{opacity:
   .workflow-shortcuts{grid-template-columns:1fr}
   .admin-body .admin-view .btn-sm,.admin-body .admin-view .btn-primary,.emp-shell-actions .btn{min-height:44px}
 }
+
+/* Unified Dashboard Portal Shell (Employee, Estimator, Customer portals match Admin SaaS dashboard) */
+body.portal-app-mode .utility-bar,
+body.portal-app-mode .site-header,
+body.portal-app-mode .page-hero,
+body.portal-app-mode .site-footer,
+body.portal-app-mode .mobile-cta,
+body.portal-app-mode .command-launcher,
+body.portal-app-mode .to-top{display:none!important}
+body.portal-app-mode{background:#f1f5f9;overflow-x:hidden}
+body.portal-app-mode main{min-height:100vh}
+body.portal-app-mode .section{padding:0!important}
+body.portal-app-mode .section>.container,
+body.portal-app-mode .section>.container>.row{max-width:100%!important;width:100%!important;margin:0!important;padding:0!important}
+body.portal-app-mode .section>.container>.row>[class*="col-"]{width:100%!important;max-width:100%!important;padding:0!important;flex:0 0 100%!important}
+.portal-shell{display:flex;min-height:100vh;width:100%;max-width:100%}
+.portal-side{background:linear-gradient(180deg,var(--navy-900),#0b1b3a);color:#fff;width:15.5rem;flex:none;display:flex;flex-direction:column;padding:1.15rem .85rem;border-right:1px solid rgba(255,255,255,.07);z-index:1045}
+@media(min-width:992px){.portal-side{position:sticky;top:0;height:100dvh;max-height:100dvh;overflow-y:auto;overscroll-behavior:contain}}
+.portal-side-head{display:flex;align-items:center;justify-content:space-between;gap:.5rem;padding:.15rem .45rem 1rem;border-bottom:1px solid rgba(255,255,255,.08);margin-bottom:.85rem}
+.portal-brand{display:flex;align-items:center;gap:.6rem;color:#fff;text-decoration:none;font-weight:800;font-size:1.05rem;line-height:1.15}
+.portal-brand small{display:block;font-size:.66rem;letter-spacing:.14em;text-transform:uppercase;color:#7dd3fc;font-weight:700}
+.portal-side-close{display:none;background:rgba(255,255,255,.1);color:#fff;border:0;border-radius:.5rem;width:2.25rem;height:2.25rem;font-size:1.25rem;line-height:1}
+.portal-nav{display:flex;flex-direction:column;gap:.2rem;flex:1}
+.portal-nav-label{font-size:.68rem;font-weight:750;letter-spacing:.1em;text-transform:uppercase;color:#7f93b5;padding:.65rem .6rem .25rem}
+.portal-nav-link{display:flex;align-items:center;gap:.6rem;color:#cbd5e1;text-decoration:none;font-size:.88rem;font-weight:550;padding:.5rem .7rem;border-radius:.55rem;min-height:40px;transition:background .15s,color .15s}
+.portal-nav-link:hover{background:rgba(255,255,255,.08);color:#fff}
+.portal-nav-link.active{background:var(--accent);color:#fff;font-weight:650}
+.portal-nav-glyph{width:1.15rem;text-align:center;flex:none;opacity:.9}
+.portal-nav-badge{margin-left:auto;background:#fff;color:var(--accent-d);border-radius:999px;font-size:.7rem;font-weight:750;padding:.08rem .48rem;line-height:1.25}
+.portal-side-foot{margin-top:1rem;padding-top:.85rem;border-top:1px solid rgba(255,255,255,.08);display:flex;flex-direction:column;gap:.35rem;font-size:.84rem}
+.portal-side-foot a,.portal-side-foot button{color:#cbd5e1;text-decoration:none;text-align:left;padding:.35rem .5rem;border-radius:.45rem;background:transparent;border:0}
+.portal-side-foot a:hover,.portal-side-foot button:hover{color:#fff;background:rgba(255,255,255,.08)}
+.portal-main{flex:1;min-width:0;display:flex;flex-direction:column;background:#f1f5f9}
+.portal-top{position:sticky;top:0;z-index:25;display:flex;flex-wrap:wrap;align-items:center;gap:.65rem 1rem;padding:.75rem 1.35rem;background:rgba(255,255,255,.94);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.portal-menu-btn{display:none;min-height:42px;min-width:42px;padding:.35rem .65rem}
+.portal-top-title{font-size:1.12rem;font-weight:800;margin:0;color:var(--ink)}
+.portal-top-sub{font-size:.8rem;color:var(--muted)}
+.portal-top-actions{margin-left:auto;display:flex;flex-wrap:wrap;align-items:center;gap:.45rem}
+.portal-canvas{padding:1.35rem;max-width:86rem;width:100%;margin:0 auto;flex:1}
+.dash-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.85rem;margin-bottom:1.25rem}
+.dash-kpi{display:flex;flex-direction:column;gap:.2rem;background:#fff;border:1px solid var(--line);border-top:3px solid var(--accent);border-radius:var(--radius-lg);padding:1rem 1.1rem;text-decoration:none;color:var(--ink);box-shadow:var(--sh-1);transition:transform .18s var(--ease),box-shadow .18s var(--ease),border-color .18s var(--ease)}
+a.dash-kpi:hover{transform:translateY(-2px);box-shadow:var(--sh-2);border-color:#93c5fd;color:var(--ink)}
+.dash-kpi.tone-success{border-top-color:#16a34a}
+.dash-kpi.tone-warn{border-top-color:#f59e0b}
+.dash-kpi.tone-info{border-top-color:#0ea5e9}
+.dash-kpi-label{font-size:.74rem;font-weight:750;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+.dash-kpi-val{font-size:1.55rem;font-weight:800;line-height:1.15;color:var(--ink);font-variant-numeric:tabular-nums}
+.dash-kpi-sub{font-size:.8rem;color:var(--muted)}
+.dash-panel{background:#fff;border:1px solid var(--line);border-radius:var(--radius-lg);padding:1.15rem 1.25rem;box-shadow:var(--sh-1);margin-bottom:1.15rem}
+.dash-panel-head{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.5rem;margin-bottom:.85rem;padding-bottom:.6rem;border-bottom:1px solid var(--line)}
+.dash-panel-head h2,.dash-panel-head h3{font-size:1rem;font-weight:750;margin:0;color:var(--ink)}
+.portal-backdrop{display:none}
+@media(max-width:991.98px){
+  .portal-menu-btn{display:inline-flex;align-items:center;justify-content:center}
+  .portal-side{position:fixed;inset:0 auto 0 0;height:100dvh;max-width:85vw;transform:translateX(-105%);transition:transform .22s ease;box-shadow:var(--sh-3)}
+  .portal-side.is-open{transform:translateX(0)}
+  .portal-side-close{display:inline-flex;align-items:center;justify-content:center}
+  .portal-backdrop.is-open{display:block;position:fixed;inset:0;background:rgba(6,20,48,.55);z-index:1040}
+  .dash-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .portal-canvas{padding:1rem .85rem}
+  .portal-top{padding:.65rem .85rem}
+}
+@media(max-width:575.98px){
+  .dash-kpis{grid-template-columns:1fr}
+}
+/* Estimator inside dashboard canvas uses full canvas width cleanly */
+body.portal-app-mode [data-estimator-page]{max-width:100%!important;margin:0}

@@ -60,6 +60,60 @@
 
   async function logout() { await postJson('/api/auth/logout', {}); location.assign('/account/login/'); }
 
+  function mountPortal(user, activeHref, heading, subtitle) {
+    if (!user || root.querySelector('.portal-shell')) return;
+    document.body.classList.add('portal-app-mode');
+    let sidebar, backdrop;
+    const setOpen = v => { sidebar?.classList.toggle('is-open', v); backdrop?.classList.toggle('is-open', v); };
+    const link = (href, label, glyph) => {
+      const a = el('a', { class: `portal-nav-link${activeHref === href ? ' active' : ''}`, href }, el('span', { class: 'portal-nav-glyph', 'aria-hidden': 'true', text: glyph }), label);
+      a.addEventListener('click', () => setOpen(false));
+      return a;
+    };
+    backdrop = el('div', { class: 'portal-backdrop' });
+    backdrop.addEventListener('click', () => setOpen(false));
+    const closeBtn = el('button', { type: 'button', class: 'portal-side-close', 'aria-label': 'Close menu', text: '\u00D7' });
+    closeBtn.addEventListener('click', () => setOpen(false));
+    const menuBtn = el('button', { type: 'button', class: 'btn btn-light border portal-menu-btn', 'aria-label': 'Open menu', text: '\u2630' });
+    menuBtn.addEventListener('click', () => setOpen(true));
+    const signOutBtn = el('button', { type: 'button', text: 'Sign out' });
+    signOutBtn.addEventListener('click', logout);
+
+    sidebar = el('aside', { class: 'portal-side', 'aria-label': 'Customer portal navigation' },
+      el('div', { class: 'portal-side-head' },
+        el('a', { class: 'portal-brand', href: '/account/' }, el('img', { src: '/favicon.svg', alt: '', width: 30, height: 30 }), el('span', {}, 'Budget Bath', el('small', { text: 'Client Portal' }))),
+        closeBtn),
+      el('nav', { class: 'portal-nav', 'aria-label': 'Portal sections' },
+        el('div', { class: 'portal-nav-label', text: 'My Projects' }),
+        link('/account/', 'Dashboard', '\u25A6'),
+        user.verified ? link('/account/new/', 'New Request', '+') : '',
+        link('/book/', 'Book Consultation', '\uD83D\uDCC5'),
+        ...(user.admin ? [
+          el('div', { class: 'portal-nav-label', text: 'Staff Workspace' }),
+          link('/account/admin/', 'Customer Requests', '\u2709'),
+          link('/estimator/', 'Estimator', '\u2630'),
+          link('/employee/', 'Crew Portal', '\u2302'),
+          link('/admin/', 'Admin Portal', '\u2699')
+        ] : [])),
+      el('div', { class: 'portal-side-foot' },
+        el('a', { href: '/', target: '_blank', rel: 'noopener', text: 'Public website \u2197' }),
+        signOutBtn));
+
+    const canvas = el('div', { class: 'portal-canvas' }, ...[...root.childNodes]);
+    root.replaceChildren(
+      backdrop,
+      el('div', { class: 'portal-shell' },
+        sidebar,
+        el('div', { class: 'portal-main' },
+          el('header', { class: 'portal-top' },
+            menuBtn,
+            el('div', {}, el('h1', { class: 'portal-top-title', text: heading }), el('div', { class: 'portal-top-sub', text: subtitle || user.email })),
+            el('div', { class: 'portal-top-actions' },
+              user.verified ? el('a', { class: 'btn btn-sm btn-brass', href: '/account/new/', text: '+ New Request' }) : '',
+              el('a', { class: 'btn btn-sm btn-outline-dark d-none d-sm-inline-flex', href: '/book/', text: 'Book Visit' }))),
+          canvas)));
+  }
+
   // Login, register, forgot and reset forms
   const form = document.querySelector('form[data-auth]');
   if (form) {
@@ -113,6 +167,7 @@
   async function dashboard() {
     const user = await requireUser();
     if (!user) return;
+    mountPortal(user, '/account/', 'Customer Dashboard', `Welcome back, ${user.name.split(' ')[0]} \u00b7 ${user.email}`);
     const box = document.getElementById('account-root');
     const { requests } = await api('/api/requests');
     const upcoming = (await api('/api/appointments').catch(() => ({ appointments: [] }))).appointments.filter(a => a.status === 'scheduled');
@@ -155,9 +210,6 @@
     }).catch(() => {});
     box.className = '';
     box.replaceChildren(
-      el('div', { class: 'd-flex flex-wrap justify-content-between align-items-center gap-3 mb-4' },
-        el('div', {}, el('h2', { class: 'h3 mb-0', text: `Hi, ${user.name.split(' ')[0]}` }), el('span', { class: 'text-muted', text: user.email })),
-        el('div', { class: 'd-flex flex-wrap gap-2' }, user.verified ? el('a', { class: 'btn btn-brass', href: '/account/new/', text: 'New request' }) : '', user.admin ? el('a', { class: 'btn btn-outline-dark', href: '/account/admin/', text: 'Staff queue' }) : '', user.admin ? el('a', { class: 'btn btn-outline-dark', href: '/estimator/', text: 'Estimator' }) : '', user.admin ? el('a', { class: 'btn btn-outline-dark', href: '/admin/', text: 'Admin' }) : '', el('button', { class: 'btn btn-outline-dark', type: 'button', 'data-logout': '', text: 'Sign out' }))),
       user.verified ? '' : el('div', { class: 'alert alert-warning d-flex flex-wrap justify-content-between align-items-center gap-2' }, el('span', { text: 'Please confirm your email to send project requests. Check your inbox for our message.' }), el('button', { class: 'btn btn-sm btn-dark', type: 'button', 'data-resend': '', text: 'Resend email' })),
       projects.length ? el('section', { class: 'customer-projects mb-4' }, el('div', { class: 'section-title-row' }, el('h2', { class: 'h4 mb-0', text: 'Your active projects' }), el('span', { class: 'text-muted small', text: 'One place for every update' })),
         ...projects.map(project => el('article', { class: 'customer-project-card' },
@@ -180,7 +232,7 @@
       el('div', { class: 'form-check form-switch mt-4' }, el('input', { class: 'form-check-input', type: 'checkbox', role: 'switch', id: 'notify-pref', ...(user.notifyEmail ? { checked: '' } : {}) }), el('label', { class: 'form-check-label', for: 'notify-pref', text: 'Email me when our team replies or updates a request' })));
     const pref = box.querySelector('#notify-pref');
     pref.addEventListener('change', () => postJson('/api/auth/preferences', { notifyEmail: pref.checked }).catch(() => { pref.checked = !pref.checked; }));
-    box.querySelector('[data-logout]').addEventListener('click', logout);
+    box.querySelector('[data-logout]')?.addEventListener('click', logout);
     const resend = box.querySelector('[data-resend]');
     if (resend) resend.addEventListener('click', async () => { resend.disabled = true; try { await postJson('/api/auth/resend-verification', {}); resend.textContent = 'Sent!'; } catch (e) { resend.textContent = e.message; } });
   }
@@ -257,7 +309,9 @@
   };
 
   async function newRequest() {
-    if (!await requireUser()) return;
+    const user = await requireUser();
+    if (!user) return;
+    mountPortal(user, '/account/new/', 'New Project Request', user.email);
     const requestForm = document.querySelector('form[data-request-form]');
     const status = requestForm.querySelector('.form-status');
     const picker = requestForm.querySelector('#photos'), summary = requestForm.querySelector('[data-file-summary]');
@@ -302,6 +356,7 @@
   async function requestDetail() {
     const user = await requireUser();
     if (!user) return;
+    mountPortal(user, '/account/', 'Project Request', user.email);
     const box = document.getElementById('account-root');
     const id = Number(params.get('id'));
     let data;
@@ -481,6 +536,7 @@
   async function admin() {
     const user = await requireUser();
     if (!user) return;
+    mountPortal(user, '/account/admin/', 'Customer Requests Queue', user.email);
     const box = document.getElementById('account-root');
     try {
       const { requests } = await api('/api/admin/requests');
@@ -523,6 +579,7 @@
   async function estimateDetail() {
     const user = await requireUser();
     if (!user) return;
+    mountPortal(user, '/account/', 'Estimate & Proposal', user.email);
     const box = document.getElementById('account-root');
     const id = Number(params.get('id'));
     const load = async () => (await api(`/api/account/estimates/${id}`)).estimate;
@@ -598,6 +655,7 @@
   async function projectDetail() {
     const user = await requireUser();
     if (!user) return;
+    mountPortal(user, '/account/', 'Project Tracker', user.email);
     const id = Number(params.get('id'));
     const box = document.getElementById('account-root');
     const render = async () => {

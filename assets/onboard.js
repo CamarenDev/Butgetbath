@@ -194,17 +194,26 @@
     const idx = STEPS.findIndex(x => x[0] === current);
     const body = current === 'personal' ? personal(ctx, s) : current === 'tax' ? tax(ctx, s) : current === 'contract' ? contract(ctx, s) : current === 'experience' ? experienceForm(ctx, s) : s.stage === 'review' ? waiting(ctx, s) : training(ctx, s);
     const pct = Math.min(100, Math.round(((idx + 1) / STEPS.length) * 100));
+    document.body.classList.add('portal-app-mode');
     root.className = '';
     root.replaceChildren(
-      el('div', { class: 'emp-shell-head' },
-        el('div', {},
-          el('div', { class: 'd-flex flex-wrap align-items-center gap-2' },
-            el('h2', { class: 'h4 mb-0', text: `Welcome, ${s.profile.name.split(' ')[0]}` }),
-            el('span', { class: 'badge text-bg-primary', text: `Step ${idx + 1} of ${STEPS.length} (${pct}%)` })),
-          el('div', { class: 'small text-muted mt-1', text: 'Complete these steps to unlock the app, training, and job queue. Progress saves automatically.' })),
-        el('button', { type: 'button', class: 'btn btn-sm btn-outline-dark', text: 'Sign out', onclick: signOut })),
-      el('ol', { class: 'nav nav-pills onb-stepper onboard-steps' }, STEPS.map(([k, label], i) => el('li', { class: 'nav-item' }, el('span', { class: `nav-link${i === idx ? ' active' : ''}${i < idx ? ' done' : ''}`, 'aria-current': i === idx ? 'step' : null, text: `${i < idx ? '\u2713 ' : ''}${i + 1}. ${label}` })))),
-      status, current === 'training' && s.stage === 'review' ? body : el('div', { class: 'card card-body' }, body));
+      el('div', { class: 'portal-shell' },
+        el('aside', { class: 'portal-side', 'aria-label': 'Onboarding progress' },
+          el('div', { class: 'portal-side-head' },
+            el('div', { class: 'portal-brand' }, el('img', { src: '/favicon.svg', alt: '', width: 30, height: 30 }), el('span', {}, 'Budget Bath', el('small', { text: 'New Hire Setup' })))),
+          el('nav', { class: 'portal-nav', 'aria-label': 'Onboarding steps' },
+            el('div', { class: 'portal-nav-label', text: 'Your 5-step checklist' }),
+            STEPS.map(([k, label], i) => el('div', { class: `portal-nav-link${i === idx ? ' active' : ''}` },
+              el('span', { class: 'portal-nav-glyph', text: i < idx ? '\u2713' : String(i + 1) }), label))),
+          el('div', { class: 'portal-side-foot' },
+            el('button', { type: 'button', text: 'Sign out', onclick: signOut }))),
+        el('div', { class: 'portal-main' },
+          el('header', { class: 'portal-top' },
+            el('div', {}, el('h1', { class: 'portal-top-title', text: `Welcome, ${s.profile.name.split(' ')[0]}` }), el('div', { class: 'portal-top-sub', text: 'Complete onboarding to unlock the dashboard and job queue' })),
+            el('div', { class: 'portal-top-actions' }, el('span', { class: 'badge text-bg-primary', text: `Step ${idx + 1} of ${STEPS.length} (${pct}%)` }), el('button', { type: 'button', class: 'btn btn-sm btn-outline-dark', text: 'Sign out', onclick: signOut }))),
+          el('div', { class: 'portal-canvas' },
+            el('ol', { class: 'nav nav-pills onb-stepper onboard-steps' }, STEPS.map(([k, label], i) => el('li', { class: 'nav-item' }, el('span', { class: `nav-link${i === idx ? ' active' : ''}${i < idx ? ' done' : ''}`, 'aria-current': i === idx ? 'step' : null, text: `${i < idx ? '\u2713 ' : ''}${i + 1}. ${label}` })))),
+            status, current === 'training' && s.stage === 'review' ? body : el('div', { class: 'dash-panel' }, body)))));
   }
 
   async function experienceTab(box) {

@@ -66,10 +66,83 @@
   };
 
   let me = null;
-  let tab = location.hash.slice(1) || 'clock';
-  const TABS = [['clock', 'Clock'], ['jobs', 'Jobs'], ['hours', 'Hours'], ['pay', 'Pay'], ['contracts', 'Contracts'], ['requests', 'Requests'], ['guide', 'App & training'], ['kb', 'Knowledge base'], ['tools', 'Tool library'], ['documents', 'Documents'], ['experience', 'My experience']];
+  let tab = location.hash.slice(1) || 'dashboard';
+  const TABS = [['dashboard', 'Dashboard', '\u25A6'], ['clock', 'Clock & GPS', '\u25C9'], ['jobs', 'Jobs & Queue', '\u2302'], ['hours', 'Hours', '\u25F7'], ['pay', 'Pay', '$'], ['contracts', 'Contracts', '\u270D'], ['requests', 'Requests', '\u2709'], ['guide', 'App & training', '\u2699'], ['kb', 'Knowledge base', '\u2139'], ['tools', 'Tool library', '\u2692'], ['documents', 'Documents', '\u25A4'], ['experience', 'My experience', '\u2605']];
+  const TAB_GROUPS = [
+    ['Overview', ['dashboard', 'clock', 'jobs']],
+    ['Work & Pay', ['hours', 'pay', 'contracts', 'requests', 'documents']],
+    ['Field Handbook', ['guide', 'kb', 'tools', 'experience']]
+  ];
 
   // ---------- Sections
+  async function dashboard(box) {
+    const [jData, pData] = await Promise.all([api('/api/employee/jobs'), api('/api/employee/payments').catch(() => null)]);
+    const { active, open, history } = jData;
+    const payTotals = pData?.totals || null;
+    const goTab = id => e => { e?.preventDefault?.(); tab = id; history.replaceState(null, '', `#${id}`); render().catch(() => {}); };
+    const kpi = (label, value, sub, href, tone = '') => el('a', { class: `dash-kpi${tone ? ` tone-${tone}` : ''}`, href: `#${href}`, onclick: goTab(href) },
+      el('span', { class: 'dash-kpi-label', text: label }),
+      el('span', { class: 'dash-kpi-val', text: String(value) }),
+      el('span', { class: 'dash-kpi-sub', text: sub }));
+    const activeShift = clockState?.active;
+    const clockVal = activeShift ? (activeShift.onLunchSince ? 'On lunch' : elapsed(activeShift.clockInAt)) : 'Off clock';
+    const clockSub = activeShift ? (activeShift.jobTitle || 'Clocked in · Tap to manage') : 'Tap to clock in at job site';
+    const next = active.find(j => j.status === 'in_progress') || active[0];
+    const topMatch = open.find(j => j.matched && j.canClaim) || open[0];
+    const focusCard = next
+      ? el('div', { class: 'dash-panel job-active-card' },
+          el('div', { class: 'dash-panel-head' }, el('h3', { text: 'Active job focus' }), badge(next.status)),
+          el('h4', { class: 'h5 mb-1', text: `#${next.id} ${next.title}` }),
+          el('div', { class: 'small text-muted mb-2', text: [next.area, next.scheduledAt && `Scheduled: ${next.scheduledAt}`, next.dueAt && `Due: ${stamp(next.dueAt)}`].filter(Boolean).join(' \u00b7 ') }),
+          next.address ? el('p', { class: 'small mb-2' }, el('strong', { text: 'Site: ' }), next.address) : null,
+          el('div', { class: 'd-flex flex-wrap gap-2 mt-2' },
+            el('a', { class: 'btn btn-sm btn-brass', href: '#jobs', onclick: goTab('jobs'), text: 'Open job check-in & tools' }),
+            next.address ? el('a', { class: 'btn btn-sm btn-outline-dark', href: `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(next.address)}`, target: '_blank', rel: 'noopener noreferrer', text: 'Directions' }) : null,
+            next.customerPhone ? el('a', { class: 'btn btn-sm btn-outline-dark', href: `tel:${next.customerPhone.replace(/[^+0-9]/g, '')}`, text: 'Call customer' }) : null))
+      : el('div', { class: 'dash-panel' },
+          el('div', { class: 'dash-panel-head' }, el('h3', { text: 'Assigned jobs' }), el('a', { class: 'small fw-semibold', href: '#jobs', onclick: goTab('jobs'), text: 'Open Jobs' })),
+          el('p', { class: 'text-muted small mb-2', text: 'No active job assigned yet. Pick up a matching job from the Open Queue below to claim it immediately.' }),
+          topMatch ? el('div', { class: 'border rounded p-3 bg-light' },
+            el('div', { class: 'd-flex flex-wrap justify-content-between gap-2 mb-1' }, el('strong', { text: `#${topMatch.id} ${topMatch.title}` }), topMatch.matched ? el('span', { class: 'badge text-bg-success', text: 'Matches your trades' }) : null),
+            el('div', { class: 'small text-muted mb-2', text: [topMatch.area, topMatch.requiredTrades?.length && topMatch.requiredTrades.join(', '), topMatch.queueDeadlineAt && `Auto-assigns ${stamp(topMatch.queueDeadlineAt)}`].filter(Boolean).join(' \u00b7 ') }),
+            topMatch.canClaim ? button('Pick up & claim job', async () => { await send(`/api/employee/jobs/${topMatch.id}/claim`, {}); notice('success', `Job #${topMatch.id} claimed!`); tab = 'jobs'; history.replaceState(null, '', '#jobs'); await render(); }, 'btn-success') : el('a', { class: 'btn btn-sm btn-outline-dark', href: '#jobs', onclick: goTab('jobs'), text: 'View open queue' })) : el('p', { class: 'small text-muted mb-0', text: 'Open job queue is currently clear.' }));
+
+    const queuePreview = el('div', { class: 'dash-panel' },
+      el('div', { class: 'dash-panel-head' }, el('h3', { text: `Open job queue (${open.length})` }), el('a', { class: 'small fw-semibold', href: '#jobs', onclick: goTab('jobs'), text: 'View all' })),
+      open.length ? el('div', { class: 'd-grid gap-2' }, open.slice(0, 4).map(j => el('div', { class: 'border rounded p-2 d-flex flex-wrap justify-content-between align-items-center gap-2' },
+        el('div', {}, el('strong', { class: 'small', text: `#${j.id} ${j.title}` }), el('div', { class: 'small text-muted', text: [j.area, j.requiredTrades?.join(', '), j.queueDeadlineAt && `Rotation ${stamp(j.queueDeadlineAt)}`].filter(Boolean).join(' \u00b7 ') })),
+        j.canClaim ? button('Claim', async () => { await send(`/api/employee/jobs/${j.id}/claim`, {}); notice('success', `Job #${j.id} claimed!`); await render(); }, 'btn-success') : el('span', { class: 'badge text-bg-secondary', text: 'Waitlist' })))) : empty('No unassigned jobs in the queue right now.'));
+
+    const recentShifts = clockState?.recent || [];
+    const clockWidget = el('div', { class: 'dash-panel' },
+      el('div', { class: 'dash-panel-head' }, el('h3', { text: 'Time clock & recent shifts' }), el('a', { class: 'small fw-semibold', href: '#clock', onclick: goTab('clock'), text: 'Full clock' })),
+      el('div', { class: 'd-flex flex-wrap align-items-center justify-content-between gap-2 mb-3' },
+        el('div', {}, el('strong', { text: activeShift ? (activeShift.onLunchSince ? 'Paused for unpaid lunch' : `Clocked in (${elapsed(activeShift.clockInAt)})`) : 'Ready to clock in' }),
+          el('div', { class: 'small text-muted', text: activeShift?.jobTitle || `${recentShifts.length} recent shift${recentShifts.length === 1 ? '' : 's'} logged` })),
+        el('a', { class: `btn btn-sm ${activeShift ? 'btn-outline-dark' : 'btn-brass'}`, href: '#clock', onclick: goTab('clock'), text: activeShift ? 'Manage shift' : 'Go to Time Clock' })),
+      recentShifts.length ? el('div', {}, recentShifts.slice(0, 3).map(s => el('div', { class: 'border-top py-2 small d-flex justify-content-between' },
+        el('span', { text: `${day(s.clockInAt)} · ${s.jobTitle || 'Shift'}` }),
+        el('strong', { text: hrs(s.minutes || 0) })))) : el('p', { class: 'small text-muted mb-0', text: 'Your recent GPS shifts will appear here.' }));
+
+    const guideWidget = el('div', { class: 'dash-panel' },
+      el('div', { class: 'dash-panel-head' }, el('h3', { text: 'App playbook & resources' }), el('a', { class: 'small fw-semibold', href: '#guide', onclick: goTab('guide'), text: 'Open handbook' })),
+      el('p', { class: 'small text-muted mb-2', text: `Completed jobs: ${history.length} · Pending contracts: ${me.counts.pendingContracts} · Requests: ${me.counts.pendingRequests}` }),
+      el('div', { class: 'd-flex flex-wrap gap-2' },
+        el('a', { class: 'btn btn-sm btn-outline-primary', href: '#guide', onclick: goTab('guide'), text: 'How system works' }),
+        el('a', { class: 'btn btn-sm btn-outline-dark', href: '#kb', onclick: goTab('kb'), text: 'Field SOPs' }),
+        el('a', { class: 'btn btn-sm btn-outline-dark', href: '#tools', onclick: goTab('tools'), text: 'Tools checklist' })));
+
+    setKids(box,
+      el('div', { class: 'dash-kpis' },
+        kpi('Clock status', clockVal, clockSub, 'clock', activeShift ? 'success' : ''),
+        kpi('Active jobs', active.length, next ? `Next: #${next.id} ${next.title.slice(0, 22)}` : 'No active jobs', 'jobs', 'info'),
+        kpi('Open job queue', open.length, open.filter(j => j.matched).length ? `${open.filter(j => j.matched).length} matched to you` : 'First to claim gets it', 'jobs', open.length ? 'warn' : ''),
+        payTotals ? kpi('Balance owed', money(payTotals.balanceCents), `Earned ${money(payTotals.earnedCents)} · Paid ${money(payTotals.paidCents)}`, 'pay', 'success') : kpi('Pending items', me.counts.pendingContracts + me.counts.pendingRequests, `${me.counts.pendingContracts} contracts · ${me.counts.pendingRequests} requests`, me.counts.pendingContracts ? 'contracts' : 'requests')),
+      el('div', { class: 'row g-3' },
+        el('div', { class: 'col-xl-7' }, focusCard, queuePreview),
+        el('div', { class: 'col-xl-5' }, clockWidget, guideWidget)));
+  }
+
   async function jobs(box) {
     const { active, open, history } = await api('/api/employee/jobs');
     const jobCard = (j, mine) => {
@@ -621,38 +694,74 @@
       search.wrap, wrap);
   }
 
-  const SECTIONS = { clock, jobs, hours, pay, contracts, requests, guide, kb, tools, documents, experience: box => window.bbsOnboarding.experienceTab(box) };
+  const SECTIONS = { dashboard, clock, jobs, hours, pay, contracts, requests, guide, kb, tools, documents, experience: box => window.bbsOnboarding.experienceTab(box) };
 
   async function render() {
     const summary = await api('/api/employee/me');
     me = summary;
     if (summary.onboarding && window.bbsOnboarding) { await window.bbsOnboarding.mount(root, { done: boot, signOut: async () => { await send('/api/auth/logout', {}); await boot(); } }); return; }
+    document.body.classList.add('portal-app-mode');
     await loadClock().catch(() => {});
     const c = summary.counts, badgeFor = { jobs: c.openJobs, contracts: c.pendingContracts, requests: c.pendingRequests };
-    if (!SECTIONS[tab]) tab = 'clock';
+    if (!SECTIONS[tab]) tab = 'dashboard';
     alertBox = el('div', { role: 'status', 'aria-live': 'polite' });
     const body = el('div');
-    root.className = '';
     const clockStatusPill = clockState?.active
-      ? el('span', { class: `badge ${clockState.active.onLunchSince ? 'text-bg-warning' : 'text-bg-success'}`, text: clockState.active.onLunchSince ? 'On lunch break' : 'Clocked in' })
-      : el('span', { class: 'badge text-bg-light border', text: 'Off clock' });
+      ? el('span', { class: `badge ${clockState.active.onLunchSince ? 'text-bg-warning' : 'text-bg-success'}`, text: clockState.active.onLunchSince ? 'On lunch break' : `Clocked in \u00b7 ${elapsed(clockState.active.clockInAt)}` })
+      : el('span', { class: 'badge text-bg-light border text-dark', text: 'Off clock' });
+    const activeLabel = (TABS.find(t => t[0] === tab) || ['dashboard', 'Dashboard'])[1];
+    let sidebar, backdrop;
+    const setMenuOpen = open => {
+      sidebar?.classList.toggle('is-open', open);
+      backdrop?.classList.toggle('is-open', open);
+    };
+    const navLink = (id, label, glyph) => el('a', {
+      class: `portal-nav-link${id === tab ? ' active' : ''}`,
+      href: `#${id}`,
+      'aria-current': id === tab ? 'page' : null,
+      onclick: e => { e.preventDefault(); setMenuOpen(false); tab = id; history.replaceState(null, '', `#${id}`); render().catch(() => {}); }
+    }, el('span', { class: 'portal-nav-glyph', 'aria-hidden': 'true', text: glyph }), label, badgeFor[id] ? el('span', { class: 'portal-nav-badge', text: String(badgeFor[id]) }) : null);
+
+    backdrop = el('div', { class: 'portal-backdrop', onclick: () => setMenuOpen(false) });
+    sidebar = el('aside', { class: 'portal-side', 'aria-label': 'Employee portal navigation' },
+      el('div', { class: 'portal-side-head' },
+        el('a', { class: 'portal-brand', href: '#dashboard', onclick: e => { e.preventDefault(); setMenuOpen(false); tab = 'dashboard'; history.replaceState(null, '', '#dashboard'); render().catch(() => {}); } },
+          el('img', { src: '/favicon.svg', alt: '', width: 30, height: 30 }),
+          el('span', {}, 'Budget Bath', el('small', { text: 'Crew Portal' }))),
+        el('button', { type: 'button', class: 'portal-side-close', 'aria-label': 'Close menu', text: '\u00D7', onclick: () => setMenuOpen(false) })),
+      el('nav', { class: 'portal-nav', 'aria-label': 'Sections' },
+        TAB_GROUPS.map(([group, ids]) => [
+          el('div', { class: 'portal-nav-label', text: group }),
+          ids.map(id => { const t = TABS.find(x => x[0] === id); return t ? navLink(t[0], t[1], t[2]) : null; })
+        ])),
+      el('div', { class: 'portal-side-foot' },
+        summary.profile.canEstimate ? el('a', { href: '/estimator/', text: '\u2630 Estimator Portal' }) : null,
+        summary.admin ? el('a', { href: '/admin/', text: '\u25A6 Admin Portal' }) : null,
+        el('a', { href: '/', target: '_blank', rel: 'noopener', text: 'Public website \u2197' }),
+        button('Sign out', async () => { await send('/api/auth/logout', {}); await boot(); }, 'btn-link p-0')));
+
+    root.className = '';
     setKids(root,
-      el('div', { class: 'emp-shell-head' },
-        el('div', {},
-          el('div', { class: 'd-flex flex-wrap align-items-center gap-2' },
-            el('h2', { class: 'h4 mb-0', text: `Hi, ${summary.profile.name.split(' ')[0]}` }),
-            clockStatusPill),
-          el('div', { class: 'small text-muted mt-1', text: [summary.profile.roleTitle, summary.profile.email].filter(Boolean).join(' \u00b7 ') })),
-        el('div', { class: 'emp-shell-actions d-flex flex-wrap gap-2' },
-          summary.admin ? el('a', { class: 'btn btn-sm btn-outline-dark', href: '/admin/', text: 'Admin Portal' }) : null,
-          summary.profile.canEstimate ? el('a', { class: 'btn btn-sm btn-brass', href: '/estimator/', text: 'Estimator' }) : null,
-          button('Sign out', async () => { await send('/api/auth/logout', {}); await boot(); }))),
-      el('ul', { class: 'nav nav-pills emp-tabs', role: 'tablist' }, TABS.map(([id, label]) => el('li', { class: 'nav-item' }, el('a', { class: `nav-link${id === tab ? ' active' : ''}`, href: `#${id}`, 'aria-current': id === tab ? 'page' : null, onclick: e => { e.preventDefault(); tab = id; history.replaceState(null, '', `#${id}`); render().catch(() => {}); } }, label, badgeFor[id] ? el('span', { class: 'badge text-bg-danger ms-2', text: String(badgeFor[id]) }) : null)))),
-      alertsBar(), clockBar(), alertBox, body);
+      backdrop,
+      el('div', { class: 'portal-shell' },
+        sidebar,
+        el('div', { class: 'portal-main' },
+          el('header', { class: 'portal-top' },
+            el('button', { type: 'button', class: 'btn btn-light border portal-menu-btn', 'aria-label': 'Open menu', text: '\u2630', onclick: () => setMenuOpen(true) }),
+            el('div', {},
+              el('h1', { class: 'portal-top-title', text: activeLabel }),
+              el('div', { class: 'portal-top-sub', text: `${summary.profile.name}${summary.profile.roleTitle ? ` \u00b7 ${summary.profile.roleTitle}` : ''}` })),
+            el('div', { class: 'portal-top-actions' },
+              clockStatusPill,
+              c.openJobs ? el('a', { class: 'btn btn-sm btn-success', href: '#jobs', onclick: e => { e.preventDefault(); tab = 'jobs'; history.replaceState(null, '', '#jobs'); render().catch(() => {}); }, text: `${c.openJobs} Open Queue` }) : null,
+              summary.profile.canEstimate ? el('a', { class: 'btn btn-sm btn-outline-primary d-none d-md-inline-flex', href: '/estimator/', text: 'Estimator' }) : null,
+              summary.admin ? el('a', { class: 'btn btn-sm btn-outline-dark d-none d-md-inline-flex', href: '/admin/', text: 'Admin' }) : null)),
+          el('div', { class: 'portal-canvas' }, alertsBar(), clockBar(), alertBox, body))));
     await SECTIONS[tab](body);
   }
 
   function login(message) {
+    document.body.classList.remove('portal-app-mode');
     const email = field('Email', { type: 'email', autocomplete: 'email', required: true }), password = field('Password', { type: 'password', autocomplete: 'current-password', required: true });
     const status = el('div', { class: message ? 'alert alert-warning mt-3' : 'mt-3', role: 'status', 'aria-live': 'polite', text: message || '' });
     const submit = async e => {
@@ -681,7 +790,7 @@
     }
   }
   window.addEventListener('hashchange', () => {
-    const h = location.hash.slice(1) || 'clock';
+    const h = location.hash.slice(1) || 'dashboard';
     if (SECTIONS[h] && h !== tab && me) { tab = h; render().catch(() => {}); }
   });
   boot();

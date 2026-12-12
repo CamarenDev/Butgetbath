@@ -92,21 +92,21 @@
   // ---------- Sign-in & boot
   async function start() {
     try { me = await api('/api/estimator/me'); } catch (e) {
-      document.body.classList.remove('est-app-mode');
+      document.body.classList.remove('est-app-mode', 'portal-app-mode');
       if (e.status === 401) return login();
       root.className = 'alert alert-warning';
       root.textContent = e.status === 403 ? 'Estimator access is turned off for your account. Ask the office to enable it.' : e.message;
       return;
     }
     boot_ = boot_ || await api('/api/estimator/bootstrap');
-    document.body.classList.add('est-app-mode');
+    document.body.classList.add('est-app-mode', 'portal-app-mode');
     root.className = '';
     window.removeEventListener('hashchange', route);
     window.addEventListener('hashchange', route);
     await route();
   }
   function login() {
-    document.body.classList.remove('est-app-mode');
+    document.body.classList.remove('est-app-mode', 'portal-app-mode');
     const email = field('Email', { type: 'email', autocomplete: 'username', required: true }), password = field('Password', { type: 'password', autocomplete: 'current-password', required: true });
     const status = el('div', { class: 'mt-3', role: 'status', 'aria-live': 'polite' });
     const submit = async e => {
@@ -126,19 +126,53 @@
         el('a', { href: '/', text: 'Back to website' }))))));
   }
 
-  const TABS = [['list', 'Estimates'], ['new', 'Start estimate'], ['book', 'Price book', 1], ['learning', 'AI learning', 1], ['tasks', 'Handyman tasks', 1], ['settings', 'Defaults', 1]];
-  const header = current => el('header', { class: 'est-head' },
-    el('div', { class: 'est-bar' }, el('div', { class: 'est-title' }, el('span', { class: 'est-avatar', 'aria-hidden': 'true', text: (me.name || '?').trim().charAt(0).toUpperCase() }),
-      el('span', {}, el('strong', { text: 'Estimator' }), el('span', { class: 'est-sub', text: `${me.name} \u00b7 ${me.role}` }))),
-      el('div', { class: 'est-portal-links' },
-        el('a', { class: 'btn btn-sm btn-outline-secondary', href: '/', text: 'Website' }),
-        el('a', { class: 'btn btn-sm btn-outline-secondary', href: '/employee/', text: 'Employee' }),
-        me.role === 'admin' ? el('a', { class: 'btn btn-sm btn-outline-dark', href: '/admin/', text: 'Admin' }) : null,
-        btn('Sign out', async () => { await send('/api/auth/logout', {}); boot_ = null; await start(); }, 'btn-sm btn-outline-danger'))),
-    el('nav', { class: 'est-tabs', 'aria-label': 'Estimator sections' }, TABS.filter(t => !t[2] || me.role === 'admin').map(([id, label]) =>
-      el('a', { class: `est-tab${id === current || (id === 'list' && current === 'edit') ? ' active' : ''}`, href: `#${id}`, ...(id === current ? { 'aria-current': 'page' } : {}), text: label }))));
+  const TABS = [['list', 'Estimates', '\u25A6'], ['new', 'Start estimate', '+'], ['book', 'Price book', '\u25A4', 1], ['learning', 'AI learning', '\u25C9', 1], ['tasks', 'Handyman tasks', '\u2692', 1], ['settings', 'Defaults', '\u2699', 1]];
+  const page = (current, ...kids) => {
+    alertBox.className = 'mb-3';
+    alertBox.textContent = '';
+    const activeTab = TABS.find(t => t[0] === current) || (current === 'edit' ? [null, 'Estimate Builder'] : ['list', 'Estimates']);
+    let sidebar, backdrop;
+    const setOpen = v => { sidebar?.classList.toggle('is-open', v); backdrop?.classList.toggle('is-open', v); };
+    backdrop = el('div', { class: 'portal-backdrop', onclick: () => setOpen(false) });
+    sidebar = el('aside', { class: 'portal-side', 'aria-label': 'Estimator navigation' },
+      el('div', { class: 'portal-side-head' },
+        el('a', { class: 'portal-brand', href: '#list', onclick: () => setOpen(false) },
+          el('img', { src: '/favicon.svg', alt: '', width: 30, height: 30 }),
+          el('span', {}, 'Budget Bath', el('small', { text: 'Estimator Suite' }))),
+        el('button', { type: 'button', class: 'portal-side-close', 'aria-label': 'Close menu', text: '\u00D7', onclick: () => setOpen(false) })),
+      el('nav', { class: 'portal-nav', 'aria-label': 'Estimator sections' },
+        el('div', { class: 'portal-nav-label', text: 'Quotes & Builder' }),
+        TABS.filter(t => !t[3] || me.role === 'admin').map(([id, label, glyph], idx, arr) => [
+          idx === 2 ? el('div', { class: 'portal-nav-label', text: 'Catalog & Rules' }) : null,
+          el('a', {
+            class: `portal-nav-link${id === current || (id === 'list' && current === 'edit') ? ' active' : ''}`,
+            href: `#${id}`,
+            'aria-current': id === current ? 'page' : null,
+            onclick: () => setOpen(false)
+          }, el('span', { class: 'portal-nav-glyph', 'aria-hidden': 'true', text: glyph }), label)
+        ])),
+      el('div', { class: 'portal-side-foot' },
+        el('a', { href: '/employee/', text: '\u2302 Crew Portal' }),
+        me.role === 'admin' ? el('a', { href: '/admin/', text: '\u25A6 Admin Portal' }) : null,
+        el('a', { href: '/', target: '_blank', rel: 'noopener', text: 'Public website \u2197' }),
+        btn('Sign out', async () => { await send('/api/auth/logout', {}); boot_ = null; await start(); }, 'btn-link p-0')));
 
-  const page = (current, ...kids) => { alertBox.className = 'mb-3'; alertBox.textContent = ''; setKids(root, header(current), offlineBar, alertBox, ...kids); };
+    setKids(root,
+      backdrop,
+      el('div', { class: 'portal-shell' },
+        sidebar,
+        el('div', { class: 'portal-main' },
+          el('header', { class: 'portal-top' },
+            el('button', { type: 'button', class: 'btn btn-light border portal-menu-btn', 'aria-label': 'Open menu', text: '\u2630', onclick: () => setOpen(true) }),
+            el('div', {},
+              el('h1', { class: 'portal-top-title', text: activeTab[1] }),
+              el('div', { class: 'portal-top-sub', text: `${me.name} \u00b7 ${me.role}` })),
+            el('div', { class: 'portal-top-actions' },
+              el('a', { class: 'btn btn-sm btn-primary', href: '#new', text: '+ Start Estimate' }),
+              el('a', { class: 'btn btn-sm btn-outline-secondary d-none d-md-inline-flex', href: '/employee/', text: 'Crew Portal' }),
+              me.role === 'admin' ? el('a', { class: 'btn btn-sm btn-outline-dark d-none d-md-inline-flex', href: '/admin/', text: 'Admin' }) : null)),
+          el('div', { class: 'portal-canvas' }, offlineBar, alertBox, ...kids))));
+  };
 
   const processRows = proc => {
     if (!proc) return [];
@@ -177,11 +211,23 @@
   // ---------- Estimate list
   async function list() {
     const q = field('Search', { type: 'search', placeholder: 'Title, number or customer' }), status = select('Status', [['', 'All'], ['draft', 'Draft'], ['sent', 'Sent'], ['accepted', 'Accepted'], ['declined', 'Declined'], ['void', 'Void']], '');
-    const out = el('div', { class: 'est-rows' }), tiles = el('div', { class: 'est-stats mb-3' });
+    const out = el('div', { class: 'est-rows' }), tiles = el('div', { class: 'dash-kpis' });
     const load = act(async () => {
       const { estimates } = await api(`/api/estimator/estimates?q=${encodeURIComponent(q.ctl.value)}&status=${status.ctl.value}`);
       const sum = k => estimates.filter(e => e.status === k).reduce((a, e) => a + (e.totalCents || 0), 0);
-      tiles.replaceChildren(stat('Estimates', String(estimates.length)), stat('Open (draft + sent)', usd(sum('draft') + sum('sent'))), stat('Accepted', usd(sum('accepted')), 'good'));
+      const count = k => estimates.filter(e => e.status === k).length;
+      const kpi = (label, value, sub, tone = '') => el('div', { class: `dash-kpi${tone ? ` tone-${tone}` : ''}` },
+        el('span', { class: 'dash-kpi-label', text: label }),
+        el('span', { class: 'dash-kpi-val', text: value }),
+        el('span', { class: 'dash-kpi-sub', text: sub }));
+      tiles.replaceChildren(
+        kpi('Total estimates', String(estimates.length), `${count('draft')} draft \u00b7 ${count('sent')} sent`),
+        kpi('Open pipeline', usd(sum('draft') + sum('sent')), 'Draft + sent proposals', 'info'),
+        kpi('Accepted value', usd(sum('accepted')), `${count('accepted')} approved deal${count('accepted') === 1 ? '' : 's'}`, 'success'),
+        el('a', { class: 'dash-kpi tone-warn', href: '#new' },
+          el('span', { class: 'dash-kpi-label', text: 'Quick action' }),
+          el('span', { class: 'dash-kpi-val', text: '+ New Quote' }),
+          el('span', { class: 'dash-kpi-sub', text: 'Bath, tile, or handyman scope' })));
       out.replaceChildren(...(estimates.length ? estimates.map(e => el('a', { class: 'est-row', href: `#e/${e.id}` },
         el('div', { class: 'est-row-main' }, el('strong', { text: e.title }), el('span', { class: 'est-row-meta', text: [e.number, e.customerName, day(e.createdAt)].filter(Boolean).join(' \u00b7 ') })),
         el('div', { class: 'est-row-end' }, el('strong', { class: 'est-row-amt', text: usd(e.totalCents) }), badge(e.status)))) : [el('div', { class: 'est-empty' }, el('p', { class: 'mb-2', text: q.ctl.value || status.ctl.value ? 'No estimates match your search.' : 'No estimates yet.' }), el('a', { class: 'btn btn-primary', href: '#new', text: 'Create your first estimate' }))]));
@@ -189,7 +235,7 @@
     let timer;
     q.ctl.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(load, 250); });
     status.ctl.addEventListener('change', load);
-    page('list', el('div', { class: 'est-start' }, el('div', {}, el('h2', { class: 'est-start-t', text: 'Ready for a new field estimate?' }), el('p', { class: 'mb-0', text: 'Choose bathroom, home repair, or any construction job. Add measurements and line items right from your phone.' })), el('a', { class: 'btn btn-light btn-lg est-start-btn', href: '#new', text: 'Start estimate' })), tiles, el('div', { class: 'est-card' }, el('div', { class: 'row g-2' }, el('div', { class: 'col-sm-8' }, q.wrap), el('div', { class: 'col-sm-4' }, status.wrap))), out);
+    page('list', tiles, el('div', { class: 'dash-panel' }, el('div', { class: 'row g-2' }, el('div', { class: 'col-sm-8' }, q.wrap), el('div', { class: 'col-sm-4' }, status.wrap))), out);
     await load();
   }
 
