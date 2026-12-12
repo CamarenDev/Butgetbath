@@ -577,7 +577,9 @@ body.portal-app-mode [data-estimator-page]{max-width:100%!important;margin:0}
 .portal-subtab{border:0;background:transparent;color:var(--muted);font-size:.84rem;font-weight:650;padding:.42rem .8rem;border-radius:.55rem;min-height:36px;cursor:pointer;transition:background .15s,color .15s}
 .portal-subtab:hover{background:#f1f5f9;color:var(--ink)}
 .portal-subtab.active{background:var(--accent);color:#fff}
-.portal-app-mode .form-select,.admin-body .form-select{min-height:36px;padding:.35rem 2rem .35rem .65rem;line-height:1.35;font-size:.88rem;white-space:nowrap}
+.admin-body .admin-main{width:auto;flex:1 1 0%;min-width:0;max-width:100%}
+.portal-app-mode .form-select,.admin-body .form-select{min-height:36px;padding:.35rem 2rem .35rem .65rem;line-height:1.35;font-size:.88rem;white-space:nowrap;-webkit-appearance:none;appearance:none}
+select.form-select::picker-icon{display:none!important}
 @media(max-width:767.98px){
   .portal-subtabs{flex-wrap:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch}
   .portal-subtab{flex:0 0 auto;min-height:42px}

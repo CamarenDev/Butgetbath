@@ -1169,7 +1169,7 @@
     const draw = async () => {
       const d = await api(`/api/admin/security?days=${days.ctl.value}&severity=${only.ctl.value}&limit=300`);
       out.replaceChildren(el('div', { class: 'd-flex flex-wrap gap-2 mb-3' }, ...(d.summary.length ? d.summary.map(s => badge(`${s.kind.replace(/_/g, ' ')}: ${s.n}`, /failed|gps_|shared/.test(s.kind) ? 'warning' : 'secondary')) : [el('span', { class: 'text-muted', text: 'No events in this period.' })])),
-        d.events.length ? tableOf(['When', 'Event', 'Account', 'IP', 'Detail'], d.events.map(e => el('tr', {}, el('td', { text: new Date(e.at).toLocaleString() }), el('td', {}, badge(e.kind.replace(/_/g, ' '), e.severity === 'warn' ? 'warning' : 'secondary')), el('td', { text: e.email || (e.userId ? `user ${e.userId}` : '') }), el('td', { text: e.ip || '' }), el('td', { text: e.detail || '' })))) : null);
+        d.events.length ? tableOf(['When', 'Event', 'Account', 'IP', 'Detail'], d.events.map(e => el('tr', {}, el('td', { text: new Date(e.at).toLocaleString() }), el('td', {}, badge(e.kind.replace(/_/g, ' '), e.severity === 'warn' ? 'warning' : 'secondary')), el('td', { text: e.email || (e.userId ? `user ${e.userId}` : '') }), el('td', { text: e.ip || '' }), el('td', { text: e.detail || '' })))) : '');
     };
     days.ctl.addEventListener('change', guard(draw)); only.ctl.addEventListener('change', guard(draw));
     view.replaceChildren(panel('Security log', el('p', { class: 'text-muted', text: 'Sign-in failures, account lockouts, fake-GPS and device-sharing findings, and admin overrides of time clock records. Accounts lock for 15 minutes after 8 failed sign-ins.' }), el('div', { class: 'row g-2 mb-3' }, el('div', { class: 'col-sm-4' }, days.wrap), el('div', { class: 'col-sm-4' }, only.wrap)), out));
@@ -1204,7 +1204,7 @@
       const s = d.summary;
       out.replaceChildren(
         el('div', { class: 'd-flex flex-wrap gap-2 mb-3' }, badge(`${s.open} open`, s.open ? 'danger' : 'success'), badge(`${s.last24h} in the last 24 hours`, 'secondary'), ...s.bySource.map(x => badge(`${x.source}: ${x.n}`, 'secondary'))),
-        s.top.length ? el('div', { class: 'mb-3' }, el('h3', { class: 'h6', text: 'Most frequent' }), el('ul', { class: 'small mb-0' }, ...s.top.map(t => el('li', { class: 'text-break', text: `${t.n}\u00D7 ${t.message}` })))) : null,
+        s.top.length ? el('div', { class: 'mb-3' }, el('h3', { class: 'h6', text: 'Most frequent' }), el('ul', { class: 'small mb-0' }, ...s.top.map(t => el('li', { class: 'text-break', text: `${t.n}\u00D7 ${t.message}` })))) : '',
         d.errors.length ? el('div', {}, ...d.errors.map(item)) : empty('No errors in this period. Nothing has gone wrong.'));
     };
     [days, src, done].forEach(x => x.ctl.addEventListener('change', guard(draw))); find.ctl.addEventListener('input', (() => { let t; return () => { clearTimeout(t); t = setTimeout(guard(draw), 300); }; })());
