@@ -434,28 +434,80 @@
         inviteNote
       );
     }).catch(() => { refBox.replaceChildren(); });
-    box.className = '';
-    box.replaceChildren(
-      user.verified ? '' : el('div', { class: 'alert alert-warning d-flex flex-wrap justify-content-between align-items-center gap-2' }, el('span', { text: 'Please confirm your email to send project requests. Check your inbox for our message.' }), el('button', { class: 'btn btn-sm btn-dark', type: 'button', 'data-resend': '', text: 'Resend email' })),
-      projects.length ? el('section', { class: 'customer-projects mb-4' }, el('div', { class: 'section-title-row' }, el('h2', { class: 'h4 mb-0', text: 'Your active projects' }), el('span', { class: 'text-muted small', text: 'One place for every update' })),
+    const tabs = [
+      ['overview', 'Overview'],
+      ['requests', `Estimates & Requests (${requests.length})`],
+      ['visits', `Visits & Bookings (${upcoming.length + booked.length})`],
+      ['share', 'Share & Earn $150'],
+      ['docs', 'Documents & Prefs'],
+    ];
+    let activeTab = tabs.some(([k]) => `#${k}` === location.hash) ? location.hash.slice(1) : 'overview';
+    const tabBtns = new Map();
+    const tabPanes = new Map();
+    const setTab = key => {
+      activeTab = key;
+      for (const [k, btn] of tabBtns) btn.classList.toggle('active', k === key);
+      for (const [k, pane] of tabPanes) pane.classList.toggle('d-none', k !== key);
+    };
+    const tabBar = el('div', { class: 'portal-subtabs', role: 'tablist', 'aria-label': 'Customer portal views' },
+      ...tabs.map(([k, label]) => {
+        const btn = el('button', { type: 'button', role: 'tab', class: `portal-subtab${k === activeTab ? ' active' : ''}`, text: label });
+        btn.addEventListener('click', () => setTab(k));
+        tabBtns.set(k, btn);
+        return btn;
+      }));
+
+    const reqBtn = el('button', { type: 'button', class: 'btn btn-sm btn-outline-dark', text: 'Estimates & requests' });
+    reqBtn.addEventListener('click', () => setTab('requests'));
+    const shareBtn = el('button', { type: 'button', class: 'btn btn-sm btn-outline-dark', text: 'Share & earn $150' });
+    shareBtn.addEventListener('click', () => setTab('share'));
+
+    const overviewPane = el('div', { class: activeTab === 'overview' ? '' : 'd-none' },
+      projects.length ? el('section', { class: 'customer-projects mb-3' }, el('div', { class: 'section-title-row' }, el('h2', { class: 'h5 mb-0', text: 'Your active projects' }), el('span', { class: 'text-muted small', text: 'One place for every update' })),
         ...projects.map(project => el('article', { class: 'customer-project-card' },
           el('div', { class: 'project-progress-head' }, el('div', {}, el('strong', { text: project.job.title }), el('div', { class: 'small text-muted', text: `${project.current?.title || 'Project ready'} · ${project.job.status}` })), el('b', { class: 'project-percent', text: `${project.percent}%` })),
           el('progress', { class: 'project-progress', value: String(project.percent), max: '100', 'aria-label': `${project.job.title} progress` }),
           el('div', { class: 'project-stage-row' }, ...project.milestones.map(stage => el('span', { class: `project-stage stage-${stage.status}`, title: stage.title }, stage.status === 'complete' ? '\u2713' : ''))),
-          el('div', { class: 'd-flex flex-wrap justify-content-between align-items-end gap-2 mt-3' },
+          el('div', { class: 'd-flex flex-wrap justify-content-between align-items-end gap-2 mt-2' },
             el('div', { class: 'small text-muted', text: `${project.reports[0] ? `${project.reports[0].percent}% daily update by ${project.reports[0].by}` : 'Waiting for the first site update'} · ${project.financial.paidCents ? `${usd(project.financial.paidCents)} paid` : ''}` }),
-            el('a', { class: 'btn btn-sm btn-dark', href: `/account/project/?id=${project.job.id}`, text: 'Open project' }))))) : '',
-      el('div', { class: 'row g-3 mb-4' }, stat('Active requests', active.length, 'a'), stat('Need your attention', waiting.length, waiting.length ? 'warn' : 'b'), stat('Upcoming visits', upcoming.length + booked.length, 'c'), stat('All requests', requests.length, 'b')),
-      next ? el('div', { class: 'next-visit mb-4' }, el('div', {}, el('p', { class: 'eyebrow dark mb-1', text: 'Your next appointment' }), el('h2', { class: 'h5 mb-1', text: fullWhen(next) }), el('span', { class: 'text-muted small', text: `${next.kindLabel} \u00b7 ${next.durationMin} minutes${next.location ? ` \u00b7 ${next.location}` : ''}` })), el('div', { class: 'd-flex flex-wrap gap-2' }, el('a', { class: 'btn btn-sm btn-outline-dark', href: next.googleUrl, target: '_blank', rel: 'noopener noreferrer', text: 'Google Calendar' }), el('a', { class: 'btn btn-sm btn-outline-dark', href: next.icsPath, text: 'Apple / Outlook' }), el('a', { class: 'btn btn-sm btn-dark', href: `/account/request/?id=${next.requestId}`, text: 'View request' }))) : '',
-      el('div', { class: 'mb-4' }, el('h2', { class: 'h5', text: 'Booked online' }),
+            el('a', { class: 'btn btn-sm btn-dark', href: `/account/project/?id=${project.job.id}`, text: 'Open project' }))))) :
+        el('section', { class: 'dash-panel' },
+          el('div', { class: 'dash-panel-head' }, el('div', {}, el('h2', { class: 'h5 mb-0', text: 'Your bathroom remodel hub' }), el('div', { class: 'small text-muted', text: 'Start an instant estimate, track requests, book visits, or share & earn $150.' })), el('a', { class: 'btn btn-sm btn-brass', href: '/estimator/', text: 'Instant estimator' })),
+          el('div', { class: 'd-flex flex-wrap gap-2' },
+            el('a', { class: 'btn btn-sm btn-dark', href: '/account/new/', text: 'New project request' }),
+            el('a', { class: 'btn btn-sm btn-outline-dark', href: '/book/', text: 'Book call or visit' }),
+            reqBtn, shareBtn)),
+      next ? el('div', { class: 'next-visit mb-3' }, el('div', {}, el('p', { class: 'eyebrow dark mb-1', text: 'Your next appointment' }), el('h2', { class: 'h5 mb-1', text: fullWhen(next) }), el('span', { class: 'text-muted small', text: `${next.kindLabel} \u00b7 ${next.durationMin} minutes${next.location ? ` \u00b7 ${next.location}` : ''}` })), el('div', { class: 'd-flex flex-wrap gap-2' }, el('a', { class: 'btn btn-sm btn-outline-dark', href: next.googleUrl, target: '_blank', rel: 'noopener noreferrer', text: 'Google Calendar' }), el('a', { class: 'btn btn-sm btn-outline-dark', href: next.icsPath, text: 'Apple / Outlook' }), el('a', { class: 'btn btn-sm btn-dark', href: `/account/request/?id=${next.requestId}`, text: 'View request' }))) : '');
+    tabPanes.set('overview', overviewPane);
+
+    const requestsPane = el('div', { class: activeTab === 'requests' ? '' : 'd-none' },
+      el('div', { class: 'd-flex flex-wrap justify-content-between align-items-center gap-2 mb-3' }, el('h2', { class: 'h5 mb-0', text: 'Your project requests' }), el('div', { class: 'd-flex flex-wrap gap-2' }, search, filters)),
+      estBox, list);
+    tabPanes.set('requests', requestsPane);
+
+    const visitsPane = el('div', { class: activeTab === 'visits' ? '' : 'd-none' },
+      el('div', { class: 'dash-panel' },
+        el('div', { class: 'dash-panel-head' }, el('h2', { class: 'h5 mb-0', text: 'Booked online' }), el('a', { class: 'btn btn-sm btn-brass', href: '/book/', text: 'Book a call or visit' })),
         ...(booked.length ? booked.map(b => el('div', { class: 'card card-body p-3 mb-2' }, el('strong', { text: `${b.when} (${b.timeZone})` }), el('div', { class: 'small text-muted', text: `${b.kindLabel} \u00b7 ${b.durationMin} minutes${b.where ? ` \u00b7 ${b.where}` : ''}` }),
-          el('div', { class: 'd-flex flex-wrap gap-2 mt-3' }, el('a', { class: 'btn btn-sm btn-outline-dark', href: b.googleUrl, target: '_blank', rel: 'noopener noreferrer', text: 'Add to Google Calendar' }), el('a', { class: 'btn btn-sm btn-outline-dark', href: b.icsPath, text: 'Apple / Outlook (.ics)' }), el('a', { class: 'btn btn-sm btn-dark', href: b.manageUrl, text: 'Reschedule or cancel' })))) : [el('p', { class: 'text-muted small mb-2', text: 'Nothing booked yet. Pick a time for a call, video chat or free in-home estimate.' })]),
-        el('a', { class: 'btn btn-sm btn-brass', href: '/book/', text: 'Book a call or visit' })),
-      upcoming.length > 1 ? el('div', { class: 'mb-4' }, el('h2', { class: 'h5', text: 'More upcoming appointments' }), ...upcoming.slice(1).map(a => el('div', {}, el('a', { class: 'small', href: `/account/request/?id=${a.requestId}`, text: a.requestTitle }), appointmentCard(a, { staff: user.admin })))) : '',
-      el('div', { class: 'd-flex flex-wrap justify-content-between align-items-center gap-2 mb-3' }, el('h2', { class: 'h4 mb-0', text: 'Your project requests' }), el('div', { class: 'd-flex flex-wrap gap-2' }, search, filters)),
-      estBox, list, refBox, docsBox,
-      el('div', { class: 'mt-4', 'data-lang-switch': '' }),
-      el('div', { class: 'form-check form-switch mt-4' }, el('input', { class: 'form-check-input', type: 'checkbox', role: 'switch', id: 'notify-pref', ...(user.notifyEmail ? { checked: '' } : {}) }), el('label', { class: 'form-check-label', for: 'notify-pref', text: 'Email me when our team replies or updates a request' })));
+          el('div', { class: 'd-flex flex-wrap gap-2 mt-2' }, el('a', { class: 'btn btn-sm btn-outline-dark', href: b.googleUrl, target: '_blank', rel: 'noopener noreferrer', text: 'Add to Google Calendar' }), el('a', { class: 'btn btn-sm btn-outline-dark', href: b.icsPath, text: 'Apple / Outlook (.ics)' }), el('a', { class: 'btn btn-sm btn-dark', href: b.manageUrl, text: 'Reschedule or cancel' })))) : [el('p', { class: 'text-muted small mb-0', text: 'Nothing booked yet. Pick a time for a call, video chat or free in-home estimate.' })])),
+      upcoming.length ? el('div', { class: 'dash-panel' }, el('h2', { class: 'h5 mb-2', text: 'Scheduled project appointments' }), ...upcoming.map(a => el('div', { class: 'mb-2' }, el('a', { class: 'small', href: `/account/request/?id=${a.requestId}`, text: a.requestTitle }), appointmentCard(a, { staff: user.admin })))) : '');
+    tabPanes.set('visits', visitsPane);
+
+    const sharePane = el('div', { class: activeTab === 'share' ? '' : 'd-none' }, refBox);
+    tabPanes.set('share', sharePane);
+
+    const docsPane = el('div', { class: activeTab === 'docs' ? '' : 'd-none' },
+      docsBox,
+      el('div', { class: 'dash-panel' },
+        el('div', { 'data-lang-switch': '' }),
+        el('div', { class: 'form-check form-switch mt-3' }, el('input', { class: 'form-check-input', type: 'checkbox', role: 'switch', id: 'notify-pref', ...(user.notifyEmail ? { checked: '' } : {}) }), el('label', { class: 'form-check-label', for: 'notify-pref', text: 'Email me when our team replies or updates a request' }))));
+    tabPanes.set('docs', docsPane);
+
+    box.className = '';
+    box.replaceChildren(
+      user.verified ? '' : el('div', { class: 'alert alert-warning d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3' }, el('span', { text: 'Please confirm your email to send project requests. Check your inbox for our message.' }), el('button', { class: 'btn btn-sm btn-dark', type: 'button', 'data-resend': '', text: 'Resend email' })),
+      el('div', { class: 'row g-2 mb-3' }, stat('Active requests', active.length, 'a'), stat('Need your attention', waiting.length, waiting.length ? 'warn' : 'b'), stat('Upcoming visits', upcoming.length + booked.length, 'c'), stat('All requests', requests.length, 'b')),
+      tabBar, overviewPane, requestsPane, visitsPane, sharePane, docsPane);
     const pref = box.querySelector('#notify-pref');
     pref.addEventListener('change', () => postJson('/api/auth/preferences', { notifyEmail: pref.checked }).catch(() => { pref.checked = !pref.checked; }));
     box.querySelector('[data-logout]')?.addEventListener('click', logout);

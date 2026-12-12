@@ -183,24 +183,29 @@
       el('a', { class: 'workflow-shortcut', href: '#marketing' }, el('strong', { text: '6. Retention & Referrals' }), el('span', { text: 'Send segmented campaigns & track referral rewards' }))));
     view.replaceChildren(
       quickWorkflows,
-      el('div', { class: 'row g-3 mb-4' },
+      el('div', { class: 'row g-3 mb-3' },
         tile('t1', c.newContacts, 'New contacts', '#contacts'),
-        tile('t2', c.openTickets, 'Open support requests', '#support'),
-        tile('t3', c.pendingReviews, 'Reviews to approve', '#reviews'),
-        tile('t4', c.placeholders, 'Placeholder images', '#images'),
+        tile('t2', c.openTickets, 'Open support', '#support'),
+        tile('t3', c.pendingReviews, 'Reviews pending', '#reviews'),
+        tile('t4', c.placeholders, 'Placeholders', '#images'),
         tile('t5', c.threads, 'Forum topics', '#forum'),
-        tile('t6', c.users, 'Registered users', '#users'),
-        tile('t1', c.reviews, 'Published reviews', '#reviews'),
-        tile('t2', badges.errors || 0, 'Open errors (in log)', '#errors')),
-      panel('Visits (last 30 days)', chart(s.series), el('p', { class: 'mb-1 mt-2 fw-semibold', text: `${s.series.reduce((a, d) => a + d.views, 0)} views, ${s.series.reduce((a, d) => a + d.visitors, 0)} visitor-days, ${Math.round(s.series.reduce((a, d) => a + d.views, 0) / Math.max(1, s.series.length))} views per day on average.` }), el('p', { class: 'small text-muted mb-0', text: 'Purple: page views. Pink: unique visitors per day. Statistics only record visits while visit statistics are turned on in Settings.' })),
-      panel('Core Web Vitals (last 28 days)', ...(s.webVitals?.length ? s.webVitals.map(m => {
-        const good = m.p75 <= m.target;
-        return el('div', { class: `vital-row${good ? ' is-good' : ''}` }, el('span', { class: 'vital-name', text: m.metric }), el('strong', { text: m.metric === 'CLS' ? String(m.p75) : `${Math.round(m.p75)} ms` }), el('small', { text: `${good ? 'Good' : 'Needs work'} · ${m.samples} samples · target ${m.metric === 'CLS' ? m.target : `${m.target} ms`}` }));
-      }) : [empty('No field data yet. Real visitor measurements appear here without storing personal identifiers.')])),
-      el('div', { class: 'row g-3' }, el('div', { class: 'col-md-6' }, panel('To do', el('ul', { class: 'mb-0' },
-        el('li', {}, el('a', { href: '#contacts', text: `${c.newContacts} new contact(s)` })), el('li', {}, el('a', { href: '#reviews', text: `${c.pendingReviews} review(s) waiting` })),
-        el('li', {}, el('a', { href: '#images', text: `${c.placeholders} placeholder image(s)` })), el('li', {}, el('a', { href: '#support', text: `${c.openTickets} open support request(s)` }))))),
-        el('div', { class: 'col-md-6' }, panel('Forum', el('p', { class: 'mb-1', text: `${c.threads} topics, ${c.posts} replies.` }), el('a', { href: '#forum', text: 'Moderate forum' }))))
+        tile('t6', c.users, 'Users', '#users'),
+        tile('t1', badges.hr || 0, 'New applicants', '#hr'),
+        tile('t2', badges.errors || 0, 'Open errors', '#errors')),
+      el('div', { class: 'row g-3' },
+        el('div', { class: 'col-lg-7' },
+          panel('Visits (last 30 days)', chart(s.series), el('p', { class: 'small mb-0 mt-2 fw-semibold', text: `${s.series.reduce((a, d) => a + d.views, 0)} views · ${s.series.reduce((a, d) => a + d.visitors, 0)} visitors · Avg ${Math.round(s.series.reduce((a, d) => a + d.views, 0) / Math.max(1, s.series.length))}/day` }))),
+        el('div', { class: 'col-lg-5' },
+          panel('Action summary & Web Vitals',
+            el('div', { class: 'd-grid gap-1 small mb-2' },
+              el('a', { href: '#contacts', text: `${c.newContacts} new contact lead(s)` }),
+              el('a', { href: '#hr', text: `${badges.hr || 0} new job applicant(s)` }),
+              el('a', { href: '#support', text: `${c.openTickets} open support ticket(s)` }),
+              el('a', { href: '#reviews', text: `${c.pendingReviews} review(s) awaiting approval` })),
+            ...(s.webVitals?.length ? s.webVitals.map(m => {
+              const good = m.p75 <= m.target;
+              return el('div', { class: `vital-row${good ? ' is-good' : ''}` }, el('span', { class: 'vital-name', text: m.metric }), el('strong', { text: m.metric === 'CLS' ? String(m.p75) : `${Math.round(m.p75)} ms` }), el('small', { text: `${good ? 'Good' : 'Needs work'} · ${m.samples} samples` }));
+            }) : [el('p', { class: 'small text-muted mb-0', text: 'Web Vitals appear as traffic accumulates.' })]))))
     );
     renderNav('dashboard');
   };
@@ -1245,6 +1250,7 @@
     );
   };
 
+  let mkTab = 'campaigns';
   const marketing = async () => {
     const [d, custData] = await Promise.all([api('/api/admin/retention'), api('/api/admin/customers')]);
     const S = d.summary;
@@ -1259,7 +1265,7 @@
     const promoPct = input('Promo discount (%)', { type: 'number', min: '0', max: '90', value: '0' });
     const ctaLabel = input('Button label', { maxlength: '60', value: 'Book Free Estimate' });
     const ctaUrl = input('Button target path', { maxlength: '160', value: '/book/' });
-    const body = input('Email message body', { rows: '5', maxlength: '5000', placeholder: 'Write a friendly note to homeowners. Personal greeting and a $150 referral box can be attached automatically.' }, 'textarea');
+    const body = input('Email message body', { rows: '4', maxlength: '5000', placeholder: 'Write a friendly note to homeowners. Personal greeting and a $150 referral box can be attached automatically.' }, 'textarea');
     const incRef = el('input', { type: 'checkbox', class: 'form-check-input', id: 'mk-ref', checked: true });
     const previewBox = el('pre', { class: 'small bg-light border rounded p-3 mt-3 mb-0 d-none', tabindex: '0' });
     const gather = mode => ({
@@ -1283,36 +1289,19 @@
     const refFriendEmail = input('Referred friend email (optional)', { type: 'email', maxlength: '200' });
     const refReward = input('Reward amount ($)', { type: 'number', min: '0', step: '5', value: '150' });
 
-    view.replaceChildren(
-      el('div', { class: 'row g-3 mb-4' },
-        tile('t1', d.audience.all, `Emailable contacts (${d.audience.optedOut} opted out)`, '#marketing'),
-        tile('t2', S.campaignClicks, `${S.campaignSent} emails sent · click tracking live`, '#marketing'),
-        tile('t3', `${S.convertedReferrals} / ${S.referredLeads}`, `Referred jobs converted (${S.totalClicks} link clicks)`, '#marketing'),
-        tile('t4', money(S.owedCents), `Referral rewards owed (${money(S.paidCents)} paid)`, '#marketing')),
-      panel('Automated Retention & Lifecycle Follow-Ups',
-        el('p', { class: 'small text-muted', text: 'Automatically nurtures completed projects, undecided quotes, cold leads, and 1-year anniversaries with trackable referral links and one-click unsubscribe.' }),
-        el('div', { class: 'row g-2 align-items-end mb-3' },
-          el('div', { class: 'col-md-6' }, autoOn.wrap),
-          el('div', { class: 'col-md-6 mb-3 d-flex flex-wrap gap-2' },
-            btn('Save automation setting', async () => { await send('/api/admin/retention/automations', 'POST', { enabled: autoOn.ctl.value === '1' }); toast('Retention automation saved.'); }, 'btn-primary'),
-            btn('Run due follow-ups now', async () => { const r = await send('/api/admin/retention/automations/run', 'POST', {}); toast(`Sent ${r.sent} automated follow-up email(s).`); marketing(); }, 'btn-outline-dark'))),
-        tableOf(['Lifecycle rule', 'Trigger window', 'Sent'], d.automations.rules.map(r => el('tr', {},
-          el('td', {}, el('strong', { text: r.title })),
-          el('td', { class: 'small text-muted', text: r.desc }),
-          el('td', {}, badge(String(r.sentCount), r.sentCount ? 'success' : 'secondary'))))),
-        d.automations.lastRun ? el('p', { class: 'small text-muted mt-2 mb-0', text: `Last run: ${when(d.automations.lastRun)}` }) : null),
-      panel('Send Segmented Email Campaign (with Open & Click Tracking)',
+    const campaignsView = () => el('div', { class: 'row g-3' },
+      el('div', { class: 'col-lg-7' }, panel('Send Segmented Email Campaign (with Open & Click Tracking)',
         el('div', { class: 'row g-2' },
           el('div', { class: 'col-md-6' }, campName.wrap),
           el('div', { class: 'col-md-6' }, segment.wrap),
           el('div', { class: 'col-md-6' }, subject.wrap),
           el('div', { class: 'col-md-6' }, headline.wrap),
-          el('div', { class: 'col-sm-4 col-md-3' }, promoCode.wrap),
-          el('div', { class: 'col-sm-4 col-md-3' }, promoPct.wrap),
-          el('div', { class: 'col-sm-4 col-md-3' }, ctaLabel.wrap),
-          el('div', { class: 'col-md-3' }, ctaUrl.wrap)),
+          el('div', { class: 'col-sm-3' }, promoCode.wrap),
+          el('div', { class: 'col-sm-3' }, promoPct.wrap),
+          el('div', { class: 'col-sm-3' }, ctaLabel.wrap),
+          el('div', { class: 'col-sm-3' }, ctaUrl.wrap)),
         body.wrap,
-        el('div', { class: 'form-check mb-3' }, incRef, el('label', { class: 'form-check-label', for: 'mk-ref', text: 'Include customer’s personal $150 referral code & share link inside this email' })),
+        el('div', { class: 'form-check mb-2' }, incRef, el('label', { class: 'form-check-label small', for: 'mk-ref', text: 'Include customer’s personal $150 referral code & share link' })),
         el('div', { class: 'd-flex flex-wrap gap-2' },
           btn('Preview', async () => { const r = await send('/api/admin/retention/campaigns', 'POST', gather('preview')); previewBox.textContent = `Audience: ${r.audienceCount} recipients\nSubject: ${r.subject}\n\n${r.text}`; previewBox.classList.remove('d-none'); }),
           btn('Send test to me', async () => { const r = await send('/api/admin/retention/campaigns', 'POST', gather('test')); toast(`Test email sent to ${r.to}.`); }, 'btn-outline-primary'),
@@ -1323,53 +1312,84 @@
             toast(`Campaign sent to ${r.sent} of ${r.recipients} recipients.`);
             marketing();
           }, 'btn-primary')),
-        previewBox),
-      panel(`Email Campaign History & Analytics (${d.campaigns.length})`,
-        d.campaigns.length ? tableOf(['Campaign', 'Segment', 'Sent / Target', 'Opens', 'Clicks (CTR)', 'Status'], d.campaigns.map(c => el('tr', {},
-          el('td', {}, el('strong', { text: c.name }), el('div', { class: 'small text-muted', text: `${c.subject}${c.promoCode ? ` · ${c.promoCode} (${c.promoPct}%)` : ''}` })),
-          el('td', { class: 'small', text: c.segmentLabel }),
-          el('td', { text: `${c.sent} / ${c.recipients}${c.failed ? ` (${c.failed} err)` : ''}` }),
-          el('td', { text: `${c.opened} (${c.openPct}%)` }),
-          el('td', { text: `${c.clicks} (${c.ctrPct}%)` }),
-          el('td', {}, badge(c.status, c.status === 'done' ? 'success' : 'warning'))))) : empty('No retention campaigns sent yet.')),
-      panel(`Referral Tracking & Rewards (${d.referrals.length})`,
-        el('div', { class: 'row g-2 align-items-end mb-3 pb-3 border-bottom' },
-          el('div', { class: 'col-md-4' }, refCust.wrap),
-          el('div', { class: 'col-md-3' }, refFriendName.wrap),
-          el('div', { class: 'col-md-3' }, refFriendEmail.wrap),
-          el('div', { class: 'col-md-2' }, refReward.wrap),
-          el('div', { class: 'col-12' }, btn('Generate code / link referral', async () => {
-            await send('/api/admin/retention/referrals', 'POST', { customerId: Number(refCust.ctl.value), referredName: refFriendName.ctl.value, referredEmail: refFriendEmail.ctl.value, rewardDollars: Number(refReward.ctl.value || 150) });
-            toast('Referral record saved.');
-            marketing();
-          }, 'btn-outline-primary'))),
-        d.referrals.length ? tableOf(['Referrer', 'Code & Share URL', 'Clicks', 'Leads', 'Converted', 'Earned / Owed', ''], d.referrals.map(r => el('tr', {},
-          el('td', {}, el('strong', { text: r.name }), r.email ? el('div', { class: 'small text-muted', text: r.email }) : null),
-          el('td', {}, el('code', { text: r.code }), el('div', { class: 'small text-muted text-break', text: r.shareUrl })),
-          el('td', { text: String(r.clicks) }),
-          el('td', { text: String(r.leadsCount) }),
-          el('td', { text: String(r.convertedCount) }),
-          el('td', {}, el('div', { text: `${money(r.rewardCents)} earned` }), r.owedCents > 0 ? badge(`${money(r.owedCents)} owed`, 'warning') : badge('Settled', 'success')),
-          el('td', {}, r.owedCents > 0 ? btn('Mark paid out', async () => { await send(`/api/admin/retention/referrals/${r.id}/payout`, 'POST', {}); toast('Reward marked paid.'); marketing(); }, 'btn-success') : null)))) : empty('No referrals recorded yet. Referrals generate automatically when customers share their dashboard link or complete projects.'),
-        d.attributions.length ? el('div', { class: 'mt-4' },
-          el('h3', { class: 'h6', text: 'Recent Referral Conversions & Leads' }),
-          tableOf(['Date', 'Referrer Code', 'Friend / Lead', 'Status', 'Reward'], d.attributions.slice(0, 25).map(a => el('tr', {},
-            el('td', { class: 'small', text: when(a.created_at) }),
-            el('td', {}, el('strong', { text: a.code }), el('div', { class: 'small text-muted', text: a.referrer_name })),
-            el('td', {}, el('div', { text: a.referred_name || 'Pending name' }), a.referred_email ? el('div', { class: 'small text-muted', text: a.referred_email }) : null),
-            el('td', {}, badge(a.status, a.status === 'converted' || a.status === 'rewarded' ? 'success' : 'info')),
-            el('td', { text: money(a.reward_cents) }))))) : null),
-      panel(`Customer Social Shares & Visibility (${d.socialShares?.totalShares || 0} posts · ${d.socialShares?.showcaseViews || 0} views)`,
-        el('p', { class: 'small text-muted', text: 'Tracks homeowner posts to Facebook, Nextdoor, Instagram, X, Pinterest, phone shares, and PNG reveal card downloads.' }),
-        d.socialShares?.byPlatform?.length ? el('div', { class: 'd-flex flex-wrap gap-2 mb-3' }, d.socialShares.byPlatform.map(p => badge(`${p.platform.replace('_', ' ')}: ${p.n} (${p.views} views)`, 'info'))) : null,
-        d.socialShares?.recent?.length ? tableOf(['Date', 'Customer', 'Platform', 'Post / Highlight', 'Views', 'Showcase', ''], d.socialShares.recent.map(s => el('tr', {},
-          el('td', { class: 'small', text: when(s.createdAt) }),
-          el('td', {}, el('strong', { text: s.customerName }), s.code ? el('div', { class: 'small text-muted', text: s.code }) : null),
-          el('td', {}, badge(s.platform.replace('_', ' '), 'primary')),
-          el('td', { class: 'small', text: (s.headline || s.caption || '').slice(0, 120) }),
-          el('td', { text: String(s.views) }),
-          el('td', {}, badge(s.publicOptin ? 'Public' : 'Hidden', s.publicOptin ? 'success' : 'secondary')),
-          el('td', {}, btn(s.publicOptin ? 'Hide' : 'Show', async () => { await send(`/api/admin/retention/social/${s.id}/toggle`, 'POST', {}); toast('Visibility updated.'); marketing(); }))))) : empty('No customer social shares recorded yet.'))
+        previewBox)),
+      el('div', { class: 'col-lg-5' }, panel(`Campaign History (${d.campaigns.length})`,
+        d.campaigns.length ? tableOf(['Campaign', 'Sent', 'Open/CTR', 'Status'], d.campaigns.map(c => el('tr', {},
+          el('td', {}, el('strong', { text: c.name }), el('div', { class: 'small text-muted', text: `${c.segmentLabel}${c.promoCode ? ` · ${c.promoCode}` : ''}` })),
+          el('td', { text: `${c.sent}/${c.recipients}` }),
+          el('td', { text: `${c.openPct}% / ${c.ctrPct}%` }),
+          el('td', {}, badge(c.status, c.status === 'done' ? 'success' : 'warning'))))) : empty('No retention campaigns sent yet.'))));
+
+    const autoView = () => panel('Automated Retention & Lifecycle Follow-Ups',
+      el('p', { class: 'small text-muted', text: 'Automatically nurtures completed projects, undecided quotes, cold leads, and 1-year anniversaries with trackable referral links and one-click unsubscribe.' }),
+      el('div', { class: 'row g-2 align-items-end mb-2' },
+        el('div', { class: 'col-md-6' }, autoOn.wrap),
+        el('div', { class: 'col-md-6 mb-2 d-flex flex-wrap gap-2' },
+          btn('Save automation setting', async () => { await send('/api/admin/retention/automations', 'POST', { enabled: autoOn.ctl.value === '1' }); toast('Retention automation saved.'); }, 'btn-primary'),
+          btn('Run due follow-ups now', async () => { const r = await send('/api/admin/retention/automations/run', 'POST', {}); toast(`Sent ${r.sent} automated follow-up email(s).`); marketing(); }, 'btn-outline-dark'))),
+      tableOf(['Lifecycle rule', 'Trigger window', 'Sent'], d.automations.rules.map(r => el('tr', {},
+        el('td', {}, el('strong', { text: r.title })),
+        el('td', { class: 'small text-muted', text: r.desc }),
+        el('td', {}, badge(String(r.sentCount), r.sentCount ? 'success' : 'secondary'))))),
+      d.automations.lastRun ? el('p', { class: 'small text-muted mt-2 mb-0', text: `Last run: ${when(d.automations.lastRun)}` }) : null);
+
+    const refView = () => panel(`Referral Tracking & Rewards (${d.referrals.length})`,
+      el('div', { class: 'row g-2 align-items-end mb-3 pb-2 border-bottom' },
+        el('div', { class: 'col-md-4' }, refCust.wrap),
+        el('div', { class: 'col-md-3' }, refFriendName.wrap),
+        el('div', { class: 'col-md-3' }, refFriendEmail.wrap),
+        el('div', { class: 'col-md-2' }, refReward.wrap),
+        el('div', { class: 'col-12' }, btn('Generate code / link referral', async () => {
+          await send('/api/admin/retention/referrals', 'POST', { customerId: Number(refCust.ctl.value), referredName: refFriendName.ctl.value, referredEmail: refFriendEmail.ctl.value, rewardDollars: Number(refReward.ctl.value || 150) });
+          toast('Referral record saved.');
+          marketing();
+        }, 'btn-outline-primary'))),
+      d.referrals.length ? tableOf(['Referrer', 'Code & URL', 'Clicks', 'Leads', 'Won', 'Rewards', ''], d.referrals.map(r => el('tr', {},
+        el('td', {}, el('strong', { text: r.name }), r.email ? el('div', { class: 'small text-muted', text: r.email }) : null),
+        el('td', {}, el('code', { text: r.code }), el('div', { class: 'small text-muted text-break', text: r.shareUrl })),
+        el('td', { text: String(r.clicks) }),
+        el('td', { text: String(r.leadsCount) }),
+        el('td', { text: String(r.convertedCount) }),
+        el('td', {}, el('div', { text: `${money(r.rewardCents)} earned` }), r.owedCents > 0 ? badge(`${money(r.owedCents)} owed`, 'warning') : badge('Settled', 'success')),
+        el('td', {}, r.owedCents > 0 ? btn('Mark paid out', async () => { await send(`/api/admin/retention/referrals/${r.id}/payout`, 'POST', {}); toast('Reward marked paid.'); marketing(); }, 'btn-success') : null)))) : empty('No referrals recorded yet.'),
+      d.attributions.length ? el('div', { class: 'mt-3' },
+        el('h3', { class: 'h6', text: 'Recent Referral Leads & Conversions' }),
+        tableOf(['Date', 'Code', 'Friend / Lead', 'Status', 'Reward'], d.attributions.slice(0, 25).map(a => el('tr', {},
+          el('td', { class: 'small', text: when(a.created_at) }),
+          el('td', {}, el('strong', { text: a.code }), el('div', { class: 'small text-muted', text: a.referrer_name })),
+          el('td', {}, el('div', { text: a.referred_name || 'Pending name' }), a.referred_email ? el('div', { class: 'small text-muted', text: a.referred_email }) : null),
+          el('td', {}, badge(a.status, a.status === 'converted' || a.status === 'rewarded' ? 'success' : 'info')),
+          el('td', { text: money(a.reward_cents) }))))) : null);
+
+    const socialView = () => panel(`Customer Social Shares & Visibility (${d.socialShares?.totalShares || 0} posts · ${d.socialShares?.showcaseViews || 0} views)`,
+      el('p', { class: 'small text-muted', text: 'Tracks homeowner posts to Facebook, Nextdoor, Instagram, X, Pinterest, phone shares, and PNG reveal card downloads.' }),
+      d.socialShares?.byPlatform?.length ? el('div', { class: 'd-flex flex-wrap gap-2 mb-3' }, d.socialShares.byPlatform.map(p => badge(`${p.platform.replace('_', ' ')}: ${p.n} (${p.views} views)`, 'info'))) : null,
+      d.socialShares?.recent?.length ? tableOf(['Date', 'Customer', 'Platform', 'Post / Highlight', 'Views', 'Showcase', ''], d.socialShares.recent.map(s => el('tr', {},
+        el('td', { class: 'small', text: when(s.createdAt) }),
+        el('td', {}, el('strong', { text: s.customerName }), s.code ? el('div', { class: 'small text-muted', text: s.code }) : null),
+        el('td', {}, badge(s.platform.replace('_', ' '), 'primary')),
+        el('td', { class: 'small', text: (s.headline || s.caption || '').slice(0, 120) }),
+        el('td', { text: String(s.views) }),
+        el('td', {}, badge(s.publicOptin ? 'Public' : 'Hidden', s.publicOptin ? 'success' : 'secondary')),
+        el('td', {}, btn(s.publicOptin ? 'Hide' : 'Show', async () => { await send(`/api/admin/retention/social/${s.id}/toggle`, 'POST', {}); toast('Visibility updated.'); marketing(); }))))) : empty('No customer social shares recorded yet.'));
+
+    const subViews = { campaigns: campaignsView, automations: autoView, referrals: refView, social: socialView };
+    const subNames = [['campaigns', 'Campaigns & Tracking'], ['automations', 'Automated Follow-Ups'], ['referrals', `Referrals (${d.referrals.length})`], ['social', `Social Shares (${d.socialShares?.totalShares || 0})`]];
+    const bodySlot = el('div');
+    const bar = el('div', { class: 'portal-subtabs', role: 'tablist', 'aria-label': 'Retention sections' });
+    const drawSub = () => {
+      bar.replaceChildren(...subNames.map(([k, label]) => el('button', { type: 'button', class: `portal-subtab${mkTab === k ? ' active' : ''}`, text: label, onclick: () => { mkTab = k; drawSub(); } })));
+      bodySlot.replaceChildren(subViews[mkTab]());
+    };
+    drawSub();
+    view.replaceChildren(
+      el('div', { class: 'row g-2 mb-3' },
+        tile('t1', d.audience.all, `Emailable (${d.audience.optedOut} opted out)`, '#marketing'),
+        tile('t2', S.campaignClicks, `${S.campaignSent} sent · click tracking`, '#marketing'),
+        tile('t3', `${S.convertedReferrals} / ${S.referredLeads}`, `Referred won (${S.totalClicks} clicks)`, '#marketing'),
+        tile('t4', money(S.owedCents), `Rewards owed (${money(S.paidCents)} paid)`, '#marketing')),
+      bar,
+      bodySlot
     );
   };
 

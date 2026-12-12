@@ -553,3 +553,32 @@ body.portal-app-mode [data-estimator-page]{max-width:100%!important;margin:0}
 .badge{padding:.34em .62em;font-weight:650}
 .showcase-body{background:#f1f5f9;min-height:100vh}
 .showcase-body .portal-top{background:#fff}
+.tool-thumb-card{width:100%;height:120px;object-fit:cover;border-radius:8px;border:1px solid var(--line)}
+
+/* Compact Portal Density & Sub-Tabs (Minimal scrolling, clean fit on 1280x800+) */
+.portal-top,.admin-top{padding:.52rem 1.15rem;min-height:50px}
+.portal-canvas,.admin-body .admin-view{padding:.85rem 1.15rem;max-width:92rem}
+.portal-side,.admin-side{padding:.9rem .7rem}
+.portal-nav-link,.admin-side .nav-group .nav-link{padding:.38rem .6rem;min-height:36px;font-size:.86rem}
+.dash-kpis{gap:.65rem;margin-bottom:.85rem}
+.dash-kpi{padding:.7rem .9rem;gap:.12rem}
+.dash-kpi-label{font-size:.69rem}
+.dash-kpi-val{font-size:1.35rem}
+.dash-kpi-sub{font-size:.76rem}
+.admin-body .tile{padding:.75rem .95rem}
+.admin-body .tile .n{font-size:1.38rem}
+.admin-body .tile .l{font-size:.8rem}
+.dash-panel,.admin-body .panel,.est-card{padding:.85rem 1rem;margin-bottom:.8rem}
+.dash-panel-head{margin-bottom:.55rem;padding-bottom:.4rem}
+.portal-app-mode .mb-3,.admin-body .mb-3{margin-bottom:.55rem!important}
+.portal-app-mode .mb-4,.admin-body .mb-4{margin-bottom:.8rem!important}
+.admin-body .table th,.admin-body .table td,.portal-main .table th,.portal-main .table td{padding:.45rem .65rem;font-size:.85rem}
+.portal-subtabs{display:flex;flex-wrap:wrap;gap:.35rem;padding:.35rem;background:#fff;border:1px solid var(--line);border-radius:.8rem;margin-bottom:.85rem;box-shadow:var(--sh-1)}
+.portal-subtab{border:0;background:transparent;color:var(--muted);font-size:.84rem;font-weight:650;padding:.42rem .8rem;border-radius:.55rem;min-height:36px;cursor:pointer;transition:background .15s,color .15s}
+.portal-subtab:hover{background:#f1f5f9;color:var(--ink)}
+.portal-subtab.active{background:var(--accent);color:#fff}
+.portal-app-mode .form-select,.admin-body .form-select{min-height:36px;padding:.35rem 2rem .35rem .65rem;line-height:1.35;font-size:.88rem;white-space:nowrap}
+@media(max-width:767.98px){
+  .portal-subtabs{flex-wrap:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch}
+  .portal-subtab{flex:0 0 auto;min-height:42px}
+}

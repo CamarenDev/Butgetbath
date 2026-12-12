@@ -649,7 +649,7 @@
       const shown = rows.filter(t => !term || `${t.name} ${t.group || ''} ${t.note || ''}`.toLowerCase().includes(term));
       setKids(list, shown.length ? shown.map(t => el('div', { class: 'col-6 col-md-4 col-lg-3' },
         el('div', { class: 'card h-100 p-2' },
-          t.url ? el('img', { src: t.url, alt: t.name, class: 'tool-thumb mb-2', style: 'width:100%;height:120px;object-fit:cover;margin-right:0', loading: 'lazy' }) : null,
+          t.url ? el('img', { src: t.url, alt: t.name, class: 'tool-thumb-card mb-2', loading: 'lazy' }) : null,
           el('strong', { class: 'small', text: t.name }),
           t.group ? el('span', { class: 'text-muted small', text: t.group }) : null,
           t.note ? el('span', { class: 'text-muted small', text: t.note }) : null))) : empty('No matching tools found.'));

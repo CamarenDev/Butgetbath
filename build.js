@@ -455,9 +455,11 @@ add({
   body: pageHead(checklist.h1, checklist.lead, [['Checklist', `/${checklist.slug}/`]]) + `<section class="section"><div class="container"><div class="row g-5"><div class="col-lg-7">${checklist.groups.map(([h, items]) => `<h2 class="h4 mt-4">${h}</h2><ul class="check-list">${items.map(i => `<li>${icon('check')}${i}</li>`).join('')}</ul>`).join('')}<p class="mt-4"><button class="btn btn-outline-primary" type="button" data-print>Print this checklist</button></p></div><div class="col-lg-5">${projectForm()}</div></div></div></section>`
 });
 
-// Write
-fs.rmSync(out, { recursive: true, force: true });
-const write = (rel, data) => { const f = path.join(out, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, data); };
+// Write atomically via staging dir so live traffic never hits ENOENT mid-rebuild
+const finalOut = out;
+const stageOut = `${out}.stage-${process.pid}`;
+fs.rmSync(stageOut, { recursive: true, force: true });
+const write = (rel, data) => { const f = path.join(stageOut, rel); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, data); };
 for (const p of pages) write(p.file || (p.url === '/' ? 'index.html' : p.url.slice(1) + 'index.html'), p.html = layout(p).replace(/loading="lazy"/g, 'loading="lazy" decoding="async" fetchpriority="low"').replace('<img src="/favicon.svg" alt=""', '<img src="/favicon.svg" alt="" fetchpriority="high"'));
 const seoStatePath = process.env.SEO_STATE || path.join(__dirname, 'data', 'seo-state.json');
 const galleryImages = gallery.transformations.flatMap(g => [g.before, g.tier1, g.tier2].filter(Boolean).map(src => ({ src, title: g.title }))).concat((gallery.projects || []).filter(g => g.image && !g.sample).map(g => ({ src: g.image, title: g.title })));
@@ -470,25 +472,32 @@ saveSeoState(seoStatePath, seo.state, seo.stats);
 write('site.webmanifest', JSON.stringify({ id: '/', name: site.name, short_name: 'Budget Bath', start_url: '/', scope: '/', display: 'standalone', background_color: '#ffffff', theme_color: '#0a1f44', icons: [{ src: '/favicon.svg', sizes: 'any', type: 'image/svg+xml' }, { src: '/icon-192.png', sizes: '192x192', type: 'image/png' }, { src: '/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any maskable' }] }));
 write('.well-known/security.txt', `Contact: ${site.email ? 'mailto:' + site.email : site.url + '/contact/'}\nExpires: ${new Date(Date.now() + 365 * 864e5).toISOString()}\nCanonical: ${site.url}/.well-known/security.txt\nPreferred-Languages: en\n`);
 // og-card.html is only the source for rendering og-image.png; it is not published.
-for (const f of fs.readdirSync(path.join(__dirname, 'assets')).filter(f => f !== 'og-card.html')) fs.cpSync(path.join(__dirname, 'assets', f), path.join(out, f), { recursive: true });
+// Notice: build.js historically referenced `out` below for seo/assets/fingerprint; point `out` -> `stageOut` and swap onto `finalOut` at the end.
+const buildInto = stageOut;
+for (const f of fs.readdirSync(path.join(__dirname, 'assets')).filter(f => f !== 'og-card.html')) fs.cpSync(path.join(__dirname, 'assets', f), path.join(buildInto, f), { recursive: true });
 const bs = path.join(__dirname, 'node_modules/bootstrap/dist');
-fs.mkdirSync(path.join(out, 'vendor'), { recursive: true });
-fs.copyFileSync(path.join(bs, 'css/bootstrap.min.css'), path.join(out, 'vendor/bootstrap.min.css'));
-fs.copyFileSync(path.join(bs, 'js/bootstrap.bundle.min.js'), path.join(out, 'vendor/bootstrap.bundle.min.js'));
-fs.copyFileSync(path.join(__dirname, 'node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2'), path.join(out, 'vendor/inter-latin-wght-normal.woff2'));
+fs.mkdirSync(path.join(buildInto, 'vendor'), { recursive: true });
+fs.copyFileSync(path.join(bs, 'css/bootstrap.min.css'), path.join(buildInto, 'vendor/bootstrap.min.css'));
+fs.copyFileSync(path.join(bs, 'js/bootstrap.bundle.min.js'), path.join(buildInto, 'vendor/bootstrap.bundle.min.js'));
+fs.copyFileSync(path.join(__dirname, 'node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2'), path.join(buildInto, 'vendor/inter-latin-wght-normal.woff2'));
 // Fingerprint local CSS/JS so browsers can cache them for a year and still pick up every release immediately.
 {
   const crypto = require('node:crypto');
   const walk = d => fs.readdirSync(d, { withFileTypes: true }).flatMap(e => e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)]);
-  const files = walk(out), tags = new Map();
-  for (const f of files.filter(f => /\.(css|js)$/.test(f) && !f.endsWith('sw.js'))) tags.set('/' + path.relative(out, f).split(path.sep).join('/'), crypto.createHash('sha256').update(fs.readFileSync(f)).digest('hex').slice(0, 10));
+  const files = walk(buildInto), tags = new Map();
+  for (const f of files.filter(f => /\.(css|js)$/.test(f) && !f.endsWith('sw.js'))) tags.set('/' + path.relative(buildInto, f).split(path.sep).join('/'), crypto.createHash('sha256').update(fs.readFileSync(f)).digest('hex').slice(0, 10));
   // i18n.js loads i18n-es.js using its own ?v=, so the dictionary is part of that fingerprint.
-  const esFile = path.join(out, 'i18n-es.js');
-  if (tags.has('/i18n.js') && fs.existsSync(esFile)) tags.set('/i18n.js', crypto.createHash('sha256').update(fs.readFileSync(path.join(out, 'i18n.js'))).update(fs.readFileSync(esFile)).digest('hex').slice(0, 10));
+  const esFile = path.join(buildInto, 'i18n-es.js');
+  if (tags.has('/i18n.js') && fs.existsSync(esFile)) tags.set('/i18n.js', crypto.createHash('sha256').update(fs.readFileSync(path.join(buildInto, 'i18n.js'))).update(fs.readFileSync(esFile)).digest('hex').slice(0, 10));
   for (const f of files.filter(f => f.endsWith('.html'))) {
     const html = fs.readFileSync(f, 'utf8');
     const next = html.replace(/((?:href|src)=")(\/[^"?#]+\.(?:css|js))(")/g, (m, a, u, z) => tags.has(u) ? `${a}${u}?v=${tags.get(u)}${z}` : m);
     if (next !== html) fs.writeFileSync(f, next);
   }
 }
-console.log(`Built ${pages.length} pages into ${path.basename(out)}/ (sitemap: ${seo.stats.pages} URLs, ${seo.stats.changed} new or changed)`);
+const prevOut = `${finalOut}.old-${process.pid}`;
+fs.rmSync(prevOut, { recursive: true, force: true });
+if (fs.existsSync(finalOut)) fs.renameSync(finalOut, prevOut);
+fs.renameSync(buildInto, finalOut);
+fs.rmSync(prevOut, { recursive: true, force: true });
+console.log(`Built ${pages.length} pages into ${path.basename(finalOut)}/ (sitemap: ${seo.stats.pages} URLs, ${seo.stats.changed} new or changed)`);
