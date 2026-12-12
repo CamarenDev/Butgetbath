@@ -14,5 +14,4 @@
     return a;
   };
   window.BBSTools = { key, load, thumb };
-  load();
 })();

@@ -135,15 +135,29 @@
     if (event.key === '/' && !/input|textarea|select/i.test(event.target.tagName || '') && !event.target.isContentEditable) { const search = document.querySelector('input[type=search]'); if (search && search !== input) { event.preventDefault(); search.focus(); } }
   });
 
-  const launcher = document.createElement('button');
-  launcher.type = 'button';
-  launcher.className = 'command-launcher';
-  launcher.setAttribute('aria-label', 'Quick navigation. Keyboard shortcut Control or Command K');
-  const key = document.createElement('kbd');
-  key.textContent = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ K' : 'Ctrl K';
-  launcher.append(document.createTextNode('Quick navigation '), key);
-  launcher.addEventListener('click', open);
-  body.append(launcher);
+  if (!document.body.classList.contains('admin-body')) {
+    const launcher = document.createElement('button');
+    launcher.type = 'button';
+    launcher.className = 'command-launcher';
+    launcher.setAttribute('aria-label', 'Quick navigation. Keyboard shortcut Control or Command K');
+    const key = document.createElement('kbd');
+    key.textContent = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘ K' : 'Ctrl K';
+    launcher.append(document.createTextNode('Quick navigation '), key);
+    launcher.addEventListener('click', open);
+    body.append(launcher);
+  }
+  const mobileNav = document.querySelector('#nav .navbar-nav');
+  if (mobileNav) {
+    const li = document.createElement('li');
+    li.className = 'nav-item d-xl-none';
+    const navBtn = document.createElement('button');
+    navBtn.type = 'button';
+    navBtn.className = 'nav-link w-100 text-start border-0 bg-transparent';
+    navBtn.textContent = 'Search & quick navigation';
+    navBtn.addEventListener('click', open);
+    li.append(navBtn);
+    mobileNav.append(li);
+  }
 
   if (isCustomer && path === '/account/') {
     const wait = setInterval(() => {

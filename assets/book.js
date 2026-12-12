@@ -215,7 +215,11 @@
   function drawManage() {
     const b = state.booking;
     if (state.loading) return el('p', { class: 'book-loading', role: 'status', text: 'Loading your appointment...' });
-    if (!b) return el('div', {}, el('p', { role: 'status', text: 'We could not load that appointment yet.' }), el('a', { class: 'btn btn-brass', href: '/book/', text: 'Book an appointment' }));
+    if (!b) return el('div', {},
+      el('p', { role: 'status', text: token ? 'We could not load that appointment yet.' : 'Open the private link from your confirmation email to reschedule or cancel your appointment.' }),
+      el('div', { class: 'd-flex flex-wrap gap-2' },
+        el('a', { class: 'btn btn-brass', href: '/book/', text: 'Book an appointment' }),
+        el('a', { class: 'btn btn-outline-secondary', href: '/contact/', text: 'Contact us' })));
     if (state.mode === 'move') return el('div', {}, el('h2', { class: 'h4', text: 'Pick a new time' }), dayPicker(), slotPicker(),
       el('div', { class: 'd-flex flex-wrap gap-2 mt-3' }, el('button', { class: 'btn btn-brass', type: 'button', disabled: !state.slot || state.busy, onclick: doReschedule, text: state.busy ? 'Saving...' : 'Confirm new time' }), el('button', { class: 'btn btn-outline-secondary', type: 'button', disabled: state.busy, onclick: () => { state.mode = 'view'; clearError(); draw(); }, text: 'Keep current time' })));
     const live = b.status === 'scheduled';
@@ -249,8 +253,9 @@
     state.loading = true; clearError(); draw();
     try {
       state.cfg = await api('/api/book/config');
-      if (manage) await loadBooking();
-      else if (state.cfg.kinds.some(k => k.key === params.get('kind'))) await pickKind(params.get('kind'));
+      if (manage) {
+        if (token) await loadBooking();
+      } else if (state.cfg.kinds.some(k => k.key === params.get('kind'))) await pickKind(params.get('kind'));
     } catch (error) { fail(error, load, 'Try loading booking again'); }
     finally { state.loading = false; draw(); }
   }

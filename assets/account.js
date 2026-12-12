@@ -136,13 +136,16 @@
     search.addEventListener('input', () => { query = search.value.trim().toLowerCase(); renderList(); });
     renderList();
     const next = upcoming[0];
-    const estBox = el('div', { class: 'mb-4' });
+    const estBox = el('div', { class: 'mb-4' }, el('h2', { class: 'h4', text: 'Your estimates & proposals' }), el('p', { class: 'text-muted small mb-0', text: 'Loading estimates…' }));
     api('/api/account/estimates').then(({ estimates }) => {
-      if (!estimates.length) return;
-      estBox.append(el('h2', { class: 'h4', text: 'Your estimates' }), ...estimates.map(e => el('a', { class: 'request-card', href: `/account/estimate/?id=${e.id}` },
+      if (!estimates.length) {
+        estBox.replaceChildren(el('h2', { class: 'h4', text: 'Your estimates & proposals' }), el('p', { class: 'text-muted small mb-0', text: 'No estimates or proposals have been sent to your account yet.' }));
+        return;
+      }
+      estBox.replaceChildren(el('h2', { class: 'h4', text: 'Your estimates & proposals' }), ...estimates.map(e => el('a', { class: 'request-card', href: `/account/estimate/?id=${e.id}` },
         el('div', { class: 'd-flex flex-wrap justify-content-between gap-2' }, el('strong', { text: e.title }), el('span', { class: `badge text-bg-${e.status === 'accepted' ? 'success' : e.status === 'sent' ? 'primary' : 'secondary'}`, text: e.status === 'sent' ? 'Needs your review' : e.status === 'accepted' ? (e.balanceCents <= 0 ? 'Signed & paid' : 'Signed') : 'Declined' })),
         el('div', { class: 'text-muted small mt-1', text: `${e.number} \u00b7 ${usd(e.totalCents)}${e.status === 'accepted' && e.balanceCents > 0 ? ` \u00b7 ${usd(e.balanceCents)} due` : ''}` }))));
-    }).catch(() => {});
+    }).catch(() => { estBox.replaceChildren(); });
     const docsBox = el('div', { class: 'mt-4' });
     api('/api/account/documents').then(({ files, entries }) => {
       if (!files.length && !entries.length) return;
@@ -154,7 +157,7 @@
     box.replaceChildren(
       el('div', { class: 'd-flex flex-wrap justify-content-between align-items-center gap-3 mb-4' },
         el('div', {}, el('h2', { class: 'h3 mb-0', text: `Hi, ${user.name.split(' ')[0]}` }), el('span', { class: 'text-muted', text: user.email })),
-        el('div', { class: 'd-flex flex-wrap gap-2' }, user.verified ? el('a', { class: 'btn btn-brass', href: '/account/new/', text: 'New request' }) : '', user.admin ? el('a', { class: 'btn btn-outline-dark', href: '/account/admin/', text: 'Staff queue' }) : '', el('button', { class: 'btn btn-outline-dark', type: 'button', 'data-logout': '', text: 'Sign out' }))),
+        el('div', { class: 'd-flex flex-wrap gap-2' }, user.verified ? el('a', { class: 'btn btn-brass', href: '/account/new/', text: 'New request' }) : '', user.admin ? el('a', { class: 'btn btn-outline-dark', href: '/account/admin/', text: 'Staff queue' }) : '', user.admin ? el('a', { class: 'btn btn-outline-dark', href: '/estimator/', text: 'Estimator' }) : '', user.admin ? el('a', { class: 'btn btn-outline-dark', href: '/admin/', text: 'Admin' }) : '', el('button', { class: 'btn btn-outline-dark', type: 'button', 'data-logout': '', text: 'Sign out' }))),
       user.verified ? '' : el('div', { class: 'alert alert-warning d-flex flex-wrap justify-content-between align-items-center gap-2' }, el('span', { text: 'Please confirm your email to send project requests. Check your inbox for our message.' }), el('button', { class: 'btn btn-sm btn-dark', type: 'button', 'data-resend': '', text: 'Resend email' })),
       projects.length ? el('section', { class: 'customer-projects mb-4' }, el('div', { class: 'section-title-row' }, el('h2', { class: 'h4 mb-0', text: 'Your active projects' }), el('span', { class: 'text-muted small', text: 'One place for every update' })),
         ...projects.map(project => el('article', { class: 'customer-project-card' },

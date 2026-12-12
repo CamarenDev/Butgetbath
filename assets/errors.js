@@ -39,7 +39,12 @@
   window.addEventListener('unhandledrejection', function (e) {
     try {
       var r = e.reason;
-      send({ kind: 'unhandled_rejection', message: cut(r && r.message ? r.message : r || 'Promise rejected', 600), stack: r && r.stack });
+      var msg = cut(r && r.message ? r.message : r || 'Promise rejected', 600);
+      if ((r && (r.name === 'AbortError' || r.name === 'InvalidStateError')) || /ViewTransition|Transition was aborted/i.test(msg)) {
+        e.preventDefault();
+        return;
+      }
+      send({ kind: 'unhandled_rejection', message: msg, stack: r && r.stack });
       e.preventDefault();
     } catch (x) { /* ignore */ }
   });

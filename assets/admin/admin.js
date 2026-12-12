@@ -222,6 +222,8 @@
         el('div', { class: 'small mb-2' }, el('a', { href: `mailto:${c.email}`, text: c.email }), c.phone ? [' \u00B7 ', el('a', { href: `tel:${c.phone.replace(/[^\d+]/g, '')}`, text: c.phone })] : null, [c.location, c.interest].filter(Boolean).length ? ` \u00B7 ${[c.location, c.interest].filter(Boolean).join(' \u00B7 ')}` : ''),
         c.message ? el('p', { class: 'pre-wrap', text: c.message }) : null, notes,
         el('div', { class: 'd-flex flex-wrap gap-2' }, status, btn('Save', async () => { await send(`/api/admin/contacts/${c.id}`, 'POST', { status: status.value, notes: notes.value }); c.status = status.value; c.notes = notes.value; toast('Saved'); }, 'btn-primary'),
+          btn('Open customer', async () => { const r = await send(`/api/admin/contacts/${c.id}/customer`, 'POST', {}); toast(r.created ? 'Customer created' : 'Opened existing customer'); location.hash = `#customers/${r.customerId}`; }, 'btn-outline-primary'),
+          btn('Start estimate', async () => { const r = await send(`/api/admin/contacts/${c.id}/customer`, 'POST', {}); location.assign(`/estimator/#new?customerId=${r.customerId}&fresh=1&title=${encodeURIComponent(c.interest || 'Bathroom remodel')}`); }, 'btn-outline-dark'),
           btn('Delete', async () => { if (!confirm('Delete this contact?')) return; await send(`/api/admin/contacts/${c.id}`, 'DELETE'); rows.splice(rows.indexOf(c), 1); render(); }, 'btn-outline-danger')));
     })) : empty('No contact submissions yet.')));
     render();
@@ -408,6 +410,21 @@
         el('p', { class: 'small mt-3 mb-2', text: `${c.source ? `Came from: ${c.source.replace('website-', 'website ')}. ` : ''}${c.mailing ? `On the mailing list${c.optinAt ? ` since ${c.optinAt.slice(0, 10)}` : ''}.` : 'Not on the mailing list (no marketing email is sent).'}` }),
         btn(c.mailing ? 'Remove from mailing list' : 'Add to mailing list', async () => { await send(`${base}/mailing`, 'POST', { subscribed: !c.mailing }); await refresh(); }, 'btn-outline-secondary'),
         el('div', { class: 'mt-3' }, btn('Delete customer', async () => { if (!confirm('Delete this customer and all their files?')) return; await send(`${base}/delete`, 'POST'); location.hash = '#customers'; }, 'btn-outline-danger'))),
+      panel(`Estimates (${(d.estimates || []).length})`,
+        el('p', {}, el('a', { class: 'btn btn-sm btn-primary me-2', href: `/estimator/#new?customerId=${c.id}&fresh=1`, text: '+ Start estimate for customer' })),
+        d.estimates?.length ? tableOf(['Estimate', 'Title', 'Status', 'Total', 'Balance', 'Date'], d.estimates.map(est => el('tr', {},
+          el('td', {}, el('a', { href: `/estimator/#e/${est.id}`, class: 'fw-semibold', text: est.number })),
+          el('td', { text: est.title }),
+          el('td', {}, sBadge(est.status)),
+          el('td', { text: money(est.totalCents) }),
+          el('td', { text: money(est.balanceCents) }),
+          el('td', { text: when(est.createdAt) })))) : empty('No estimates yet.')),
+      panel(`Jobs (${(d.jobs || []).length})`,
+        d.jobs?.length ? tableOf(['Job', 'Area', 'Status', 'Scheduled'], d.jobs.map(j => el('tr', {},
+          el('td', {}, el('a', { href: `#jobs/${j.id}`, class: 'fw-semibold', text: `#${j.id} ${j.title}` })),
+          el('td', { text: j.area || '\u2014' }),
+          el('td', {}, sBadge(j.status)),
+          el('td', { text: j.scheduledAt || '\u2014' })))) : empty('No jobs linked yet.')),
       panel(`Email ${c.name}`, c.email ? el('div', {}, el('p', { class: 'small text-muted', text: `Sends to ${c.email} and saves a copy in the history below.` }), subj.wrap, msg.wrap,
         attach.length ? el('fieldset', { class: 'mb-3' }, el('legend', { class: 'form-label fs-6', text: 'Attach files (up to 10, 20 MB total)' }), attach.map(({ f, box }) => el('div', { class: 'form-check' }, box, el('label', { class: 'form-check-label', for: box.id, text: `${f.title || f.name} (${fmtSize(f.size)})` })))) : null,
         btn('Send email', async () => { const r = await send(`${base}/email`, 'POST', { subject: subj.ctl.value, body: msg.ctl.value, fileIds: attach.filter(a => a.box.checked).map(a => a.f.id) }); toast(r.skipped ? 'Email service not configured: logged only.' : 'Email sent', r.skipped ? 'warning' : 'success'); await refresh(); }, 'btn-primary'))
@@ -483,7 +500,7 @@
 
   const jobList = async () => {
     const r = await api('/api/admin/jobs');
-    const f = { title: input('Title', { maxlength: 150 }), area: input('Area / neighborhood (shown to all employees)', { maxlength: 100 }), address: input('Address (only shown to assigned employees)', { maxlength: 300 }), scheduledAt: input('Scheduled', { maxlength: 40, placeholder: 'e.g. 2025-06-02 8:00 AM' }), dueAt: input('Finish by (crew gets warnings before this time)', { type: 'datetime-local' }) };
+    const f = { title: input('Title', { maxlength: 150 }), customerId: select('Customer (optional)', [['', 'None'], ...(r.customers || []).map(c => [c.id, c.name])], ''), area: input('Area / neighborhood (shown to all employees)', { maxlength: 100 }), address: input('Address (only shown to assigned employees)', { maxlength: 300 }), scheduledAt: input('Scheduled', { maxlength: 40, placeholder: 'e.g. 2025-06-02 8:00 AM' }), dueAt: input('Finish by (crew gets warnings before this time)', { type: 'datetime-local' }) };
     const desc = input('Description', { rows: 3, maxlength: 5000 }, 'textarea');
     view.replaceChildren(
       panel('Post a job', el('div', { class: 'row' }, Object.values(f).map(x => el('div', { class: 'col-md-6' }, x.wrap))), desc.wrap, btn('Create job', async () => { const v = Object.fromEntries(Object.entries(f).map(([k, x]) => [k, k === 'dueAt' && x.ctl.value ? new Date(x.ctl.value).toISOString() : x.ctl.value])); const j = await send('/api/admin/jobs', 'POST', { ...v, description: desc.ctl.value }); location.hash = `#jobs/${j.id}`; }, 'btn-primary')),
@@ -507,7 +524,10 @@
     const site = { lat: input('Latitude', { type: 'number', step: 'any', value: j.site ? String(j.site.lat) : '' }), lng: input('Longitude', { type: 'number', step: 'any', value: j.site ? String(j.site.lng) : '' }), radius: input('Radius (meters)', { type: 'number', min: '50', max: '2000', step: '10', value: String(j.site?.radius || 150) }) };
     const upd = input('Post an update (visible to assigned employees)', { rows: 2, maxlength: 2000 }, 'textarea');
     view.replaceChildren(
-      el('p', {}, el('a', { href: '#jobs', text: '\u2190 All jobs' })),
+      el('p', { class: 'd-flex flex-wrap gap-3 align-items-center' },
+        el('a', { href: '#jobs', text: '\u2190 All jobs' }),
+        j.customerId ? el('a', { href: `#customers/${j.customerId}`, text: `Customer: ${j.customerName || `#${j.customerId}`}` }) : null,
+        d.estimate ? el('a', { class: 'btn btn-sm btn-outline-primary ms-auto', href: `/estimator/#e/${d.estimate.id}`, text: `Estimate ${d.estimate.number} (${d.estimate.status}) \u2192` }) : null),
       panel('Project command center', el('div', { class: 'workflow-command-head' }, el('div', {}, el('strong', { class: 'h4 mb-1 d-block', text: `${project.percent}% complete` }), el('span', { class: 'text-muted', text: `Current: ${project.current?.title || 'Complete'}` })), el('progress', { class: 'project-progress flex-grow-1', value: String(project.percent), max: '100', 'aria-label': 'Project progress' })),
         el('div', { class: 'workflow-stage-list' }, ...stageRows)),
       panel('Material orders and procurement', project.materials.length ? tableOf(['Item', 'Vendor', 'Qty', 'Expected', 'Status', 'Order by'], project.materials.map(m => el('tr', {}, el('td', { text: m.item }), el('td', { text: m.vendor || '\u2014' }), el('td', { text: `${m.qty} ${m.unit}` }), el('td', { text: `$${(m.estimatedCents / 100).toFixed(2)}` }), el('td', {}, (() => { const status = select('Order status', ['needed', 'ordered', 'delivered', 'blocked'].map(s => [s, s]), m.status); status.ctl.addEventListener('change', async () => { await send(`/api/projects/${id}/materials/${m.id}`, 'POST', { status: status.ctl.value, actual: m.actualCents / 100 }); toast('Material status saved'); await refresh(); }); return status.ctl; })()), el('td', { text: m.orderBy || '\u2014' })))) : empty('No material orders yet.'),
@@ -605,8 +625,30 @@
   };
 
   const estimator = async () => {
-    view.replaceChildren(panel('Bathroom estimator', el('p', { text: 'Build parts, labor and extra-cost estimates on any phone or tablet, send them to customers to sign and pay, and manage your price book. Turn it on for individual employees from their employee page.' }),
-      el('div', { class: 'd-flex flex-wrap gap-2' }, el('a', { class: 'btn btn-primary', href: '/estimator/', text: 'Open estimator' }), el('a', { class: 'btn btn-outline-dark', href: '/estimator/#book', text: 'Price book' }), el('a', { class: 'btn btn-outline-dark', href: '/estimator/#settings', text: 'Defaults' }))));
+    const [{ estimates }, learn] = await Promise.all([api('/api/estimator/estimates'), api('/api/estimator/learning').catch(() => ({ jobs: 0 }))]);
+    const sum = st => estimates.filter(x => x.status === st).reduce((n, x) => n + (x.totalCents || 0), 0);
+    view.replaceChildren(
+      el('div', { class: 'row g-3 mb-4' },
+        tile('t1', String(estimates.length), 'Total estimates'),
+        tile('t2', money(sum('draft') + sum('sent')), 'Open quotes (draft + sent)'),
+        tile('t4', money(sum('accepted')), 'Accepted value'),
+        tile('t5', String(learn.jobs || 0), 'Completed jobs calibrated')),
+      panel('Estimator & proposals workspace',
+        el('p', { text: 'Build detailed bathroom, handyman, and general construction estimates with Good / Better / Best proposals, live crew scheduling, permit guidance, and e-sign + Stripe deposits. Turn access on for crew from each employee page.' }),
+        el('div', { class: 'd-flex flex-wrap gap-2' },
+          el('a', { class: 'btn btn-primary', href: '/estimator/#new?fresh=1', text: '+ New estimate' }),
+          el('a', { class: 'btn btn-outline-dark', href: '/estimator/', text: 'All estimates' }),
+          el('a', { class: 'btn btn-outline-dark', href: '/estimator/#book', text: 'Price book' }),
+          el('a', { class: 'btn btn-outline-dark', href: '/estimator/#learning', text: 'AI learning' }),
+          el('a', { class: 'btn btn-outline-dark', href: '/estimator/#tasks', text: 'Handyman tasks' }),
+          el('a', { class: 'btn btn-outline-dark', href: '/estimator/#settings', text: 'Defaults' }))),
+      panel(`Recent estimates (${estimates.length})`, estimates.length ? tableOf(['Estimate', 'Title', 'Customer', 'Status', 'Total', 'Date'], estimates.slice(0, 25).map(e => el('tr', {},
+        el('td', {}, el('a', { href: `/estimator/#e/${e.id}`, class: 'fw-semibold', text: e.number })),
+        el('td', { text: e.title }),
+        el('td', { text: e.customerName || '\u2014' }),
+        el('td', {}, sBadge(e.status)),
+        el('td', { text: money(e.totalCents) }),
+        el('td', { text: when(e.createdAt) })))) : empty('No estimates created yet. Start your first estimate above.')));
   };
   // ---------- Location tracking: live view, alerts, charts, shift history and route review
   const mapsLink = (p, text) => el('a', { href: `https://www.google.com/maps?q=${p.lat},${p.lng}`, target: '_blank', rel: 'noopener noreferrer', text });
@@ -819,6 +861,8 @@
       el('td', {}, badge(b.status)),
       el('td', {}, el('div', { class: 'd-flex flex-wrap gap-1' }, live ? [btn('Reschedule', () => reschedule(b)), btn('Cancel', async () => { if (confirm(`Cancel ${b.name}'s appointment and notify them?`)) { await send(`/api/admin/bookings/${b.id}/cancel`, 'POST', {}); toast('Cancelled'); bookingsPage(); } }, 'btn-outline-danger')] : null,
         b.status === 'scheduled' ? [btn('Done', async () => { await send(`/api/admin/bookings/${b.id}/status`, 'POST', { status: 'completed' }); bookingsPage(); }, 'btn-outline-success'), btn('No-show', async () => { await send(`/api/admin/bookings/${b.id}/status`, 'POST', { status: 'no_show' }); bookingsPage(); })] : null,
+        btn('Start estimate', async () => { const r = await send(`/api/admin/bookings/${b.id}/customer`, 'POST', {}); location.assign(`/estimator/#new?customerId=${r.customerId}&fresh=1&title=${encodeURIComponent(b.interest || 'Bathroom remodel')}`); }, 'btn-outline-primary'),
+        b.customerId ? el('a', { class: 'btn btn-sm btn-outline-dark', href: `#customers/${b.customerId}`, text: 'Customer' }) : null,
         btn('Note', () => note(b)))));
     const heads = ['When', 'Type', 'Customer', 'Details', 'Status', 'Actions'];
 
@@ -1205,6 +1249,15 @@
     }
     if (generation === authGeneration) route();
   }
+  $('#lg-pass-toggle')?.addEventListener('click', e => {
+    const pass = $('#lg-pass'), btn = e.currentTarget;
+    if (!pass || !btn) return;
+    const show = pass.type === 'password';
+    pass.type = show ? 'text' : 'password';
+    btn.textContent = show ? 'Hide' : 'Show';
+    btn.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+    btn.setAttribute('aria-pressed', String(show));
+  });
   $('#login-form').addEventListener('submit', async e => {
     e.preventDefault();
     const form = e.target, st = form.querySelector('.form-status');

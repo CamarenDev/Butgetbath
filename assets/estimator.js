@@ -2,14 +2,49 @@
 (() => {
   const root = document.querySelector('[data-estimator-page]');
   if (!root) return;
+  const flatKids = kids => kids.flat(Infinity).filter(k => k != null && k !== false);
   const el = (tag, props = {}, ...kids) => {
     const n = document.createElement(tag);
     for (const [k, v] of Object.entries(props)) {
       if (v === false || v == null) continue;
       if (k === 'class') n.className = v; else if (k === 'text') n.textContent = v; else if (k.startsWith('on')) n.addEventListener(k.slice(2), v); else n.setAttribute(k, v === true ? '' : v);
     }
-    n.append(...kids.flat().filter(k => k != null && k !== false));
+    n.append(...flatKids(kids));
     return n;
+  };
+  const setKids = (n, ...kids) => { n.replaceChildren(...flatKids(kids)); return n; };
+  const appendKids = (n, ...kids) => { n.append(...flatKids(kids)); return n; };
+  const downloadBlob = (blob, filename) => {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = filename; a.style.display = 'none';
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  };
+  const copyText = async (value, trigger, feedback) => {
+    await navigator.clipboard.writeText(value);
+    if (trigger) {
+      const prev = trigger.textContent;
+      trigger.textContent = 'Copied!';
+      setTimeout(() => { if (trigger.isConnected) trigger.textContent = prev; }, 2000);
+    }
+    if (feedback) notice('success', feedback);
+  };
+  const openModal = ({ title, body, actions = [] }) => {
+    const dlg = el('dialog', { class: 'est-dialog' });
+    const close = () => { if (dlg.open) dlg.close(); dlg.remove(); };
+    const head = el('div', { class: 'd-flex justify-content-between align-items-center mb-3' },
+      el('h3', { class: 'h5 mb-0', text: title }),
+      el('button', { type: 'button', class: 'btn-close', 'aria-label': 'Close', onclick: close }));
+    const foot = el('div', { class: 'd-flex flex-wrap justify-content-end gap-2 mt-3' },
+      ...actions.map(a => el('button', { type: 'button', class: `btn ${a.cls || 'btn-primary'}`, text: a.label, onclick: act(async () => { const keep = await a.onClick(close); if (!keep) close(); }) })),
+      el('button', { type: 'button', class: 'btn btn-outline-secondary', text: 'Close', onclick: close }));
+    setKids(dlg, head, body, foot);
+    dlg.addEventListener('click', e => { if (e.target === dlg) close(); });
+    dlg.addEventListener('cancel', () => dlg.remove());
+    document.body.append(dlg);
+    dlg.showModal();
+    return { dlg, close };
   };
   const api = async (url, options = {}) => {
     const response = await fetch(url, options);
@@ -56,38 +91,53 @@
   // ---------- Sign-in & boot
   async function start() {
     try { me = await api('/api/estimator/me'); } catch (e) {
+      document.body.classList.remove('est-app-mode');
       if (e.status === 401) return login();
       root.className = 'alert alert-warning';
       root.textContent = e.status === 403 ? 'Estimator access is turned off for your account. Ask the office to enable it.' : e.message;
       return;
     }
     boot_ = boot_ || await api('/api/estimator/bootstrap');
+    document.body.classList.add('est-app-mode');
     root.className = '';
     window.removeEventListener('hashchange', route);
     window.addEventListener('hashchange', route);
     await route();
   }
   function login() {
-    const email = field('Email', { type: 'email', autocomplete: 'username' }), password = field('Password', { type: 'password', autocomplete: 'current-password' });
+    document.body.classList.remove('est-app-mode');
+    const email = field('Email', { type: 'email', autocomplete: 'username', required: true }), password = field('Password', { type: 'password', autocomplete: 'current-password', required: true });
     const status = el('div', { class: 'mt-3', role: 'status', 'aria-live': 'polite' });
     const submit = async e => {
       e.preventDefault();
+      if (!email.ctl.value.trim() || !password.ctl.value) {
+        status.className = 'alert alert-danger mt-3';
+        status.textContent = 'Please enter your email and password.';
+        return;
+      }
       try { await send('/api/auth/login', { email: email.ctl.value, password: password.ctl.value }); await start(); } catch (error) { status.className = 'alert alert-danger mt-3'; status.textContent = error.message; }
     };
     root.className = '';
-    root.replaceChildren(el('div', { class: 'row justify-content-center' }, el('div', { class: 'col-lg-5' }, el('form', { class: 'est-card est-login', onsubmit: submit, novalidate: true },
-      el('h2', { class: 'est-card-title', text: 'Estimator sign in' }), el('p', { class: 'text-muted small', text: 'Staff only. Use the same email and password as your employee account.' }), email.wrap, password.wrap, el('button', { class: 'btn btn-primary btn-lg w-100', type: 'submit', text: 'Sign in' }), status))));
+    setKids(root, el('div', { class: 'row justify-content-center' }, el('div', { class: 'col-lg-5' }, el('form', { class: 'est-card est-login', onsubmit: submit, novalidate: true },
+      el('h2', { class: 'est-card-title', text: 'Estimator sign in' }), el('p', { class: 'text-muted small', text: 'Staff only. Use the same email and password as your employee account.' }), email.wrap, password.wrap, el('button', { class: 'btn btn-primary btn-lg w-100', type: 'submit', text: 'Sign in' }), status,
+      el('p', { class: 'mt-3 mb-0 small d-flex justify-content-between flex-wrap gap-2' },
+        el('a', { href: '/account/forgot-password/', text: 'Forgot your password?' }),
+        el('a', { href: '/', text: 'Back to website' }))))));
   }
 
   const TABS = [['list', 'Estimates'], ['new', 'Start estimate'], ['book', 'Price book', 1], ['learning', 'AI learning', 1], ['tasks', 'Handyman tasks', 1], ['settings', 'Defaults', 1]];
   const header = current => el('header', { class: 'est-head' },
     el('div', { class: 'est-bar' }, el('div', { class: 'est-title' }, el('span', { class: 'est-avatar', 'aria-hidden': 'true', text: (me.name || '?').trim().charAt(0).toUpperCase() }),
       el('span', {}, el('strong', { text: 'Estimator' }), el('span', { class: 'est-sub', text: `${me.name} \u00b7 ${me.role}` }))),
-      btn('Sign out', async () => { await send('/api/auth/logout', {}); boot_ = null; await start(); }, 'btn-sm btn-outline-secondary')),
+      el('div', { class: 'est-portal-links' },
+        el('a', { class: 'btn btn-sm btn-outline-secondary', href: '/', text: 'Website' }),
+        el('a', { class: 'btn btn-sm btn-outline-secondary', href: '/employee/', text: 'Employee' }),
+        me.role === 'admin' ? el('a', { class: 'btn btn-sm btn-outline-dark', href: '/admin/', text: 'Admin' }) : null,
+        btn('Sign out', async () => { await send('/api/auth/logout', {}); boot_ = null; await start(); }, 'btn-sm btn-outline-danger'))),
     el('nav', { class: 'est-tabs', 'aria-label': 'Estimator sections' }, TABS.filter(t => !t[2] || me.role === 'admin').map(([id, label]) =>
       el('a', { class: `est-tab${id === current || (id === 'list' && current === 'edit') ? ' active' : ''}`, href: `#${id}`, ...(id === current ? { 'aria-current': 'page' } : {}), text: label }))));
 
-  const page = (current, ...kids) => { alertBox.className = 'mb-3'; alertBox.textContent = ''; root.replaceChildren(header(current), offlineBar, alertBox, ...kids); };
+  const page = (current, ...kids) => { alertBox.className = 'mb-3'; alertBox.textContent = ''; setKids(root, header(current), offlineBar, alertBox, ...kids); };
 
   const processRows = proc => {
     if (!proc) return [];
@@ -108,10 +158,12 @@
     return [el('h3', { class: 'h6 mt-2', text: `Step-by-step process (${proc.totalHours} hrs, includes ${proc.cushionPct}% cushion for human error and unforeseen conditions)` }), ...rows, ...extra];
   };
   async function route() {
-    const hash = location.hash.replace(/^#/, '') || 'list';
-    const [name, id] = hash.split('/');
+    const raw = location.hash.replace(/^#/, '') || 'list';
+    const [hashPath, qs] = raw.split('?');
+    const [name, id] = hashPath.split('/');
+    const params = new URLSearchParams(qs || '');
     try {
-      if (name === 'new') return await newEstimate();
+      if (name === 'new') return await newEstimate(params);
       if (name === 'e' && Number(id)) return await editor(Number(id));
       if (name === 'book' && me.role === 'admin') return await priceBook();
       if (name === 'learning' && me.role === 'admin') return await learning();
@@ -141,18 +193,24 @@
   }
 
   // ---------- New estimate with quick wizard
-  async function newEstimate() {
-    const title = field('Estimate title', { maxlength: 150, value: 'Bathroom remodel' });
+  async function newEstimate(params = new URLSearchParams()) {
+    const title = field('Estimate title', { maxlength: 150, value: params.get('title') || 'Bathroom remodel' });
     const search = field('Find customer', { type: 'search', placeholder: 'Name, email or phone' }), customerResults = el('div', { class: 'mb-3' });
-    let customerId = null;
+    let customerId = null, pickedName = '';
     const picked = el('div', { class: 'fw-bold mb-3' });
+    const setPicked = (id, name) => {
+      customerId = id; pickedName = name || '';
+      if (!customerId) return setKids(picked);
+      setKids(picked, el('span', { class: 'badge text-bg-primary me-2', text: `Customer: ${pickedName}` }),
+        el('button', { type: 'button', class: 'btn btn-sm btn-link p-0', text: 'Change', onclick: () => { setPicked(null, ''); saveDraft(); } }));
+    };
     const nc = { name: field('New customer name', { maxlength: 120 }), email: field('Email', { type: 'email', maxlength: 200 }), phone: field('Phone', { type: 'tel', maxlength: 40 }), address: field('Address', { maxlength: 300 }) };
     let timer;
     search.ctl.addEventListener('input', () => {
       clearTimeout(timer);
       timer = setTimeout(act(async () => {
         const { customers } = await api(`/api/estimator/customers?q=${encodeURIComponent(search.ctl.value)}`);
-        customerResults.replaceChildren(...customers.map(c => el('button', { type: 'button', class: 'list-group-item list-group-item-action w-100 text-start', text: `${c.name}${c.address ? ` \u00b7 ${c.address}` : ''}`, onclick: () => { customerId = c.id; picked.textContent = `Customer: ${c.name}`; results.replaceChildren(); } })));
+        setKids(customerResults, customers.map(c => el('button', { type: 'button', class: 'list-group-item list-group-item-action w-100 text-start', text: `${c.name}${c.address ? ` \u00b7 ${c.address}` : ''}`, onclick: () => { setPicked(c.id, c.name); setKids(customerResults); saveDraft(); } })));
       }), 250);
     });
     const w = {
@@ -235,25 +293,65 @@
       });
       const picker = select('Add a field assembly', [['', 'Choose an assembly…'], ...general.catalog.map(x => [x.code, `${x.category}: ${x.name} (${x.unit})`])], '');
       picker.ctl.addEventListener('change', () => { if (picker.ctl.value) { addAssembly(picker.ctl.value); picker.ctl.value = ''; } });
-      generalBox.replaceChildren(
+      setKids(generalBox,
         el('div', { class: 'field-estimate-tools' }, picker.wrap,
-          btn('Add custom line', () => { general.customItems.push({ name: '', section: 'General', qty: 1, unit: 'ea', kind: 'material', unitCost: '', wastePct: 0 }); generalRender(); }, 'btn-primary'),
-          btn('Convert units', async () => {
-            const qty = Number(prompt('Quantity', '90'));
-            const from = prompt('From unit (sf, sqyd, in, lf, yd, lb, ton)', 'sf');
-            const to = prompt('To unit (sf, sqyd, in, lf, yd, lb, ton)', 'sqyd');
-            if (!qty || !from || !to) return;
-            const wastePct = Number(prompt('Waste % (0 if none)', '10') || 0);
-            const packSize = Number(prompt('Pack size in the destination unit (0 if none)', '0') || 0);
-            const converted = await send('/api/estimator/convert', { qty, from, to, wastePct, packSize });
-            alert(`${qty} ${from} = ${converted.quantity} ${to}. Purchase quantity: ${converted.purchaseQuantity}${packSize ? ` (${converted.packs} packs)` : ''}.`);
+          btn('Add custom line', () => { general.customItems.push({ name: '', section: 'General', qty: 1, unit: 'ea', kind: 'material', unitCost: '', wastePct: 0 }); generalRender(); saveDraft(); }, 'btn-primary'),
+          btn('Convert units', () => {
+            const qf = field('Quantity', { type: 'number', step: 'any', min: '0.01', value: '90' });
+            const fromF = select('From unit', [['sf', 'sf'], ['sqyd', 'sqyd'], ['in', 'in'], ['lf', 'lf'], ['yd', 'yd'], ['lb', 'lb'], ['ton', 'ton']], 'sf');
+            const toF = select('To unit', [['sqyd', 'sqyd'], ['sf', 'sf'], ['lf', 'lf'], ['in', 'in'], ['yd', 'yd'], ['ton', 'ton'], ['lb', 'lb']], 'sqyd');
+            const wf = field('Waste %', { type: 'number', step: '1', min: '0', max: '50', value: '10' });
+            const pf = field('Pack size (in destination unit, 0 = none)', { type: 'number', step: 'any', min: '0', value: '0' });
+            const out = el('div', { class: 'est-callout', text: 'Enter values to calculate.' });
+            let lastConv = null;
+            const calcConv = async () => {
+              const qtyVal = Number(qf.ctl.value);
+              if (!(qtyVal > 0)) { out.textContent = 'Enter a quantity above zero.'; lastConv = null; return; }
+              try {
+                const c = await send('/api/estimator/convert', { qty: qtyVal, from: fromF.ctl.value, to: toF.ctl.value, wastePct: Number(wf.ctl.value || 0), packSize: Number(pf.ctl.value || 0) });
+                lastConv = { ...c, from: fromF.ctl.value, to: toF.ctl.value, qtyVal, wastePct: Number(wf.ctl.value || 0) };
+                out.textContent = `${qtyVal} ${fromF.ctl.value} = ${c.quantity} ${toF.ctl.value}. Order quantity: ${c.purchaseQuantity} ${toF.ctl.value}${c.packs ? ` (${c.packs} packs)` : ''}.`;
+              } catch (err) { out.textContent = err.message; lastConv = null; }
+            };
+            const body = el('div', {}, el('div', { class: 'row' }, el('div', { class: 'col-6' }, qf.wrap), el('div', { class: 'col-6' }, wf.wrap)),
+              el('div', { class: 'row' }, el('div', { class: 'col-6' }, fromF.wrap), el('div', { class: 'col-6' }, toF.wrap)), pf.wrap, out);
+            body.addEventListener('input', calcConv); body.addEventListener('change', calcConv);
+            calcConv();
+            openModal({ title: 'Field unit converter', body, actions: [{ label: 'Insert as line item', cls: 'btn-primary', onClick: () => {
+              if (!lastConv) throw new Error('Enter a valid conversion first.');
+              general.customItems.push({ name: `Converted (${lastConv.qtyVal} ${lastConv.from} \u2192 ${lastConv.to})`, section: 'General', qty: lastConv.quantity, unit: ['ea', 'sf', 'sqyd', 'lf', 'hr', 'day', 'ls', 'mi', 'cy', 'ton', 'gal', 'lb', 'box', 'bag', 'roll', 'sheet', 'board'].includes(lastConv.to) ? lastConv.to : 'ea', kind: 'material', unitCost: '', wastePct: lastConv.wastePct });
+              generalRender(); refresh(); saveDraft();
+            } }] });
           }, 'btn-outline-primary'),
           btn('Area calculator', () => {
-            const length = prompt('Length in feet', '12'), width = prompt('Width in feet', '10');
-            if (length && width && Number(length) > 0 && Number(width) > 0) {
-              general.customItems.push({ name: `Measured area ${length} ft × ${width} ft`, section: 'General', qty: Number(length) * Number(width), unit: 'sf', kind: 'material', unitCost: '', wastePct: 10 });
-              generalRender(); refresh();
-            }
+            const l = field('Length (ft)', { type: 'number', step: 'any', min: '0.1', value: '12' });
+            const wid = field('Width (ft)', { type: 'number', step: 'any', min: '0.1', value: '10' });
+            const h = field('Height (ft, for walls)', { type: 'number', step: 'any', min: '0', value: '8' });
+            const waste = field('Waste %', { type: 'number', step: '1', min: '0', max: '50', value: '10' });
+            const nameF = field('Line label', { maxlength: 120, value: 'Measured surface' });
+            const summary = el('div', { class: 'est-callout' });
+            const drawArea = () => {
+              const L = Number(l.ctl.value || 0), W = Number(wid.ctl.value || 0), H = Number(h.ctl.value || 0);
+              const floor = Math.round(L * W * 100) / 100, walls = Math.round(2 * (L + W) * H * 100) / 100;
+              summary.textContent = `Floor / ceiling: ${floor} sq ft \u00b7 4 walls perimeter: ${walls} sq ft (${Math.round(2 * (L + W) * 100) / 100} lf).`;
+            };
+            const body = el('div', {}, nameF.wrap, el('div', { class: 'row' }, el('div', { class: 'col-6' }, l.wrap), el('div', { class: 'col-6' }, wid.wrap), el('div', { class: 'col-6' }, h.wrap), el('div', { class: 'col-6' }, waste.wrap)), summary);
+            body.addEventListener('input', drawArea);
+            drawArea();
+            openModal({ title: 'Room area & wall calculator', body, actions: [
+              { label: 'Add floor sq ft', cls: 'btn-primary', onClick: () => {
+                const sf = Math.round(Number(l.ctl.value || 0) * Number(wid.ctl.value || 0) * 100) / 100;
+                if (!(sf > 0)) throw new Error('Enter positive length and width.');
+                general.customItems.push({ name: `${nameF.ctl.value || 'Measured floor'} (${l.ctl.value} ft \u00d7 ${wid.ctl.value} ft)`, section: 'General', qty: sf, unit: 'sf', kind: 'material', unitCost: '', wastePct: Number(waste.ctl.value || 0) });
+                generalRender(); refresh(); saveDraft();
+              } },
+              { label: 'Add wall sq ft', cls: 'btn-outline-primary', onClick: () => {
+                const sf = Math.round(2 * (Number(l.ctl.value || 0) + Number(wid.ctl.value || 0)) * Number(h.ctl.value || 0) * 100) / 100;
+                if (!(sf > 0)) throw new Error('Enter positive room dimensions and height.');
+                general.customItems.push({ name: `${nameF.ctl.value || 'Measured walls'} (perimeter \u00d7 ${h.ctl.value} ft)`, section: 'General', qty: sf, unit: 'sf', kind: 'material', unitCost: '', wastePct: Number(waste.ctl.value || 0) });
+                generalRender(); refresh(); saveDraft();
+              } }
+            ] });
           }, 'btn-outline-primary')),
         ...list,
         ...customCards,
@@ -340,41 +438,53 @@
         li('Water and energy savings', [...a.savings.items.map(x => `${x.name}: about $${x.dollarsPerYear} per year`), a.savings.note])
       ].filter(Boolean);
     };
+    const tiersBox = el('div', { class: 'mb-3' });
     const refresh = () => {
       clearTimeout(adviceTimer);
       adviceTimer = setTimeout(act(async () => {
         const values = wizardValues();
         if (values.jobType === 'general' && !values.assemblies?.length && !values.customItems?.some(item => item.name && item.qty > 0 && item.unitCost >= 0)) {
           liveTotal.textContent = 'Choose an assembly or add a custom line to start pricing this job.';
-          preview.replaceChildren();
-          processBox.replaceChildren();
-          phasesBox.replaceChildren();
-          advisorBox.replaceChildren();
-          insightBox.replaceChildren();
+          setKids(preview); setKids(tiersBox); setKids(processBox); setKids(phasesBox); setKids(advisorBox); setKids(insightBox);
           return;
         }
         const r = await send('/api/estimator/advice', { inputs: values });
         liveTotal.textContent = `Running estimate: ${usd(r.totalCents)} \u00b7 ${r.hours} labor hrs \u00b7 ${r.schedule.days} working days \u00b7 ${r.advisor.readiness.score}% ready`;
-        preview.replaceChildren(stat('Estimated price', usd(r.totalCents), 'hero'), stat('Labor hours', String(r.hours)), stat('Crew', `${r.crew} ${r.crew === 1 ? 'person' : 'people'}`), stat('Working days', String(r.schedule.days)), stat('Line items', `${r.lineCount} + ${r.optionalCount} optional`), stat('Contingency', `${r.contingencyPct}%`));
+        setKids(preview, stat('Estimated price', usd(r.totalCents), 'hero'), stat('Labor hours', String(r.hours)), stat('Crew', `${r.crew} ${r.crew === 1 ? 'person' : 'people'}`), stat('Working days', String(r.schedule.days)), stat('Line items', `${r.lineCount} + ${r.optionalCount} optional`), stat('Contingency', `${r.contingencyPct}%`));
+        if (r.tierOptions?.length) {
+          const labels = { good: ['Good (Value)', 'Standard fixtures & finishes'], better: ['Better (Most Popular)', 'Upgraded tile, vanity & glass'], best: ['Best (Premium)', 'Custom finishes & flagship fixtures'] };
+          setKids(tiersBox, el('h4', { class: 'est-sub-title', text: 'Good / Better / Best proposal options' }),
+            el('div', { class: 'est-tiers' }, r.tierOptions.map(opt => {
+              const active = w.tier.ctl.value === opt.tier;
+              const [tTitle, tDesc] = labels[opt.tier] || [opt.tier, ''];
+              return el('div', { class: `est-tier-card${active ? ' active' : ''}` },
+                el('div', { class: 'd-flex justify-content-between align-items-center' }, el('strong', { text: tTitle }), active ? el('span', { class: 'badge text-bg-primary', text: 'Selected' }) : null),
+                el('div', { class: 'est-tier-price', text: usd(opt.totalCents) }),
+                el('div', { class: 'small text-muted', text: `${tDesc} \u00b7 ${opt.days}d \u00b7 deposit ${usd(opt.depositCents)}` }),
+                opt.marginPct != null ? el('div', { class: 'small text-success fw-semibold', text: `Est. net profit ${usd(opt.profitCents)} (${opt.marginPct}%)` }) : null,
+                !active ? btn(`Switch to ${opt.tier}`, () => { w.tier.ctl.value = opt.tier; saveDraft(); refresh(); }, 'btn-sm btn-outline-primary mt-auto') : null);
+            })));
+        } else { setKids(tiersBox); }
         learned.textContent = r.learnedJobs ? `Learned from ${r.learnedJobs} finished job${r.learnedJobs === 1 ? '' : 's'}.` : '';
         advice.textContent = r.notes.join('\n');
-        processBox.replaceChildren(...processRows(r.process));
+        setKids(processBox, processRows(r.process));
         lastAdvice.r = r;
         if (r.generic) {
-          advisorBox.replaceChildren(el('h4', { class: 'h6 mt-3', text: `Field readiness ${r.advisor.readiness.score}%` }), el('p', { text: r.insights.summary }));
-          insightBox.replaceChildren(el('h4', { class: 'h6 mt-3', text: 'Review before sending' }), ...r.insights.checks.map(text => el('p', { class: 'mb-1', text: `• ${text}` })));
+          setKids(advisorBox, el('h4', { class: 'h6 mt-3', text: `Field readiness ${r.advisor.readiness.score}%` }), el('p', { text: r.insights.summary }));
+          setKids(insightBox, el('h4', { class: 'h6 mt-3', text: 'Review before sending' }), r.insights.checks.map(text => el('p', { class: 'mb-1', text: `\u2022 ${text}` })));
         } else {
-          advisorBox.replaceChildren(...advisorRows(r.advisor));
-          insightBox.replaceChildren(...insightRows(r.insights).filter(Boolean), ...codeRows(r.codes).filter(Boolean));
+          setKids(advisorBox, advisorRows(r.advisor));
+          setKids(insightBox, insightRows(r.insights), codeRows(r.codes));
         }
-        phasesBox.replaceChildren(...r.schedule.phases.map(p => el('div', { class: 'est-phase' }, el('span', { text: p.phase }), el('span', { class: 'text-nowrap text-muted', text: p.crew ? `${p.start.slice(5)} \u00b7 ${p.crew} people \u00b7 ${p.hours} hrs` : `${p.start.slice(5)} \u00b7 waiting ${p.days}d` }))));
+        setKids(phasesBox, r.schedule.phases.map(p => el('div', { class: 'est-phase' }, el('span', { text: p.phase }), el('span', { class: 'text-nowrap text-muted', text: p.crew ? `${p.start.slice(5)} \u00b7 ${p.crew} people \u00b7 ${p.hours} hrs` : `${p.start.slice(5)} \u00b7 waiting ${p.days}d` }))));
       }), 400);
     };
     const pdfBtn = btn('Download results PDF', async () => {
       const res = await fetch('/api/estimator/advice/pdf', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title: title.ctl.value, inputs: wizardValues() }) });
       if (!res.ok) throw new Error('Could not create the PDF.');
-      const url = URL.createObjectURL(await res.blob());
-      window.open(url, '_blank', 'noopener'); setTimeout(() => URL.revokeObjectURL(url), 60000);
+      const slugTitle = (title.ctl.value || 'estimator-results').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'estimator-results';
+      downloadBlob(await res.blob(), `${slugTitle}.pdf`);
+      notice('success', 'Estimate results PDF downloaded.');
     }, 'btn-outline-primary w-100 mt-3');
     let fromVision = false;
     const photos = el('input', { type: 'file', accept: 'image/jpeg,image/png,image/webp', multiple: true, class: 'form-control form-control-lg mb-3', 'aria-label': 'Bathroom photos' });
@@ -416,8 +526,12 @@
     }));
     const wet = () => !['half', 'powder'].includes(w.bathType.ctl.value);
     const hasShower = () => wet() && w.shower.ctl.value !== 'none';
+    const aiOn = boot_.aiPhotos !== false;
+    if (!aiOn) analyzeBtn.disabled = true;
     const stages = {
-      room: () => [roomCards(), el('details', { class: 'est-more' }, el('summary', { text: 'Have photos? Let the AI read the room (optional)' }), note('Take 1 to 4 photos. The AI fills in the questions that follow and flags hidden risks. Always check its answers and measure on site.'), photos, consent.wrap, analyzeBtn, findings)],
+      room: () => [roomCards(), el('details', { class: 'est-more' }, el('summary', { text: `Have photos? Let the AI read the room (${aiOn ? 'optional' : 'server AI key not configured'})` }),
+        !aiOn ? el('p', { class: 'small text-warning-emphasis mb-2', text: 'AI photo analysis is off (AI_API_KEY is not set on the server). Choose a room above and enter measurements in Step 2.' }) : null,
+        note('Take 1 to 4 photos. The AI fills in the questions that follow and flags hidden risks. Always check its answers and measure on site.'), photos, consent.wrap, analyzeBtn, findings)],
       general: () => [note('Use reusable assemblies for common work, or add any material, labor, equipment, subcontractor or other cost. Add each room or area as a separate section.'), generalBox],
       size: () => [note('Measure the room wall to wall. The estimator uses these for flooring, wall area, paint, demo and debris.'), grid([w.length, w.width, w.ceilingHeight]), w.floorSf.wrap],
       details: () => [note('Now the other sizes in the room. Leave a box blank and the estimator works it out from the room size.'),
@@ -431,7 +545,7 @@
       customer: () => [title.wrap, picked, search.wrap, el('div', { class: 'list-group mb-3' }, customerResults), el('details', { class: 'est-more' }, el('summary', { text: 'Or add a new customer' }), ...Object.values(nc).map(f => f.wrap)), note('You can also skip this and attach a customer later.')],
       tasks: () => [note('Enter a quantity for each task that applies. Open a group to see its tasks.'), handymanBox],
       access: () => [lgBox],
-      review: () => [resultsCard, el('div', { class: 'est-card est-final' }, quick.wrap, create)]
+      review: () => [resultsCard, el('div', { class: 'est-card est-final' }, quick.wrap, create, !isHandyman() && !isGeneral() ? createTiers : null)]
     };
     const stepDefs = () => isGeneral() ? [
       ['Project', 'What kind of job are we pricing?', 'room'], ['Work', 'Build the estimate from assemblies and field costs', 'general'], ['Site', 'How will the crew access and service the job?', 'site'], ['Customer', 'Who is this estimate for?', 'customer'], ['Review', 'Review the estimate', 'review']
@@ -449,18 +563,30 @@
     function renderStep() {
       const defs = stepDefs(); cur = Math.max(0, Math.min(cur, defs.length - 1));
       const [name, question, key] = defs[cur], last = cur === defs.length - 1;
-      prog.replaceChildren(...defs.map(([n], i) => el('li', {}, el('button', { type: 'button', class: `est-step${i === cur ? ' active' : i < cur ? ' done' : ''}`, ...(i === cur ? { 'aria-current': 'step' } : {}), onclick: () => go(i) },
+      setKids(prog, defs.map(([n], i) => el('li', {}, el('button', { type: 'button', class: `est-step${i === cur ? ' active' : i < cur ? ' done' : ''}`, ...(i === cur ? { 'aria-current': 'step' } : {}), onclick: () => go(i) },
         el('span', { class: 'est-step-n', text: i < cur ? '\u2713' : String(i + 1) }), el('span', { class: 'est-step-t', text: n })))));
       const head = [el('p', { class: 'est-kicker', text: `Step ${cur + 1} of ${defs.length}` }), el('h2', { class: 'est-q', text: question })];
-      stage.replaceChildren(el('div', { class: key === 'review' ? '' : 'est-card' }, ...head, ...(WHY[key] ? [el('p', { class: 'est-why', text: `Why we ask: ${WHY[key]}` })] : []), ...stages[key](), ...(key === 'review' ? [reviewTools()] : [])));
+      setKids(stage, el('div', { class: key === 'review' ? '' : 'est-card' }, head, WHY[key] ? el('p', { class: 'est-why', text: `Why we ask: ${WHY[key]}` }) : null, stages[key](), key === 'review' ? reviewTools() : null));
       if (cur === 0) stage.prepend(drafted);
       if (key === 'size' || key === 'details') stage.prepend(warnBox);
-      nav.replaceChildren(cur > 0 ? el('button', { type: 'button', class: 'btn btn-outline-secondary btn-lg', text: '\u2190 Back', onclick: () => go(cur - 1) }) : el('span'), last ? el('span') : el('button', { type: 'button', class: 'btn btn-primary btn-lg', text: `Next: ${defs[cur + 1][0]} \u2192`, onclick: () => go(cur + 1) }));
+      setKids(nav, cur > 0 ? el('button', { type: 'button', class: 'btn btn-outline-secondary btn-lg', text: '\u2190 Back', onclick: () => go(cur - 1) }) : el('span'), last ? el('span') : el('button', { type: 'button', class: 'btn btn-primary btn-lg', text: `Next: ${defs[cur + 1][0]} \u2192`, onclick: () => go(cur + 1) }));
       liveTotal.classList.toggle('d-none', last); nav.classList.toggle('est-nav-static', last);
     }
     // Draft, warnings, compare, copy, print
-    const DRAFT = 'bbs-estimate-draft', draftCtl = { ...Object.fromEntries(Object.entries(w).map(([k, v]) => [`w.${k}`, v.ctl])), ...Object.fromEntries(Object.entries(toggles).map(([k, v]) => [`t.${k}`, v.ctl])), ...Object.fromEntries(Object.entries(dp).map(([k, v]) => [`d.${k}`, v.ctl])), title: title.ctl, start: startDate.ctl };
-    const saveDraft = () => { try { localStorage.setItem(DRAFT, JSON.stringify({ at: Date.now(), cur, jobType: jobType.ctl.value, assemblies: general.assemblies, customItems: general.customItems, v: Object.fromEntries(Object.entries(draftCtl).map(([k, c]) => [k, c.type === 'checkbox' ? c.checked : c.value])) })); } catch { /* storage unavailable */ } };
+    const DRAFT = 'bbs-estimate-draft', draftCtl = {
+      ...Object.fromEntries(Object.entries(w).map(([k, v]) => [`w.${k}`, v.ctl])),
+      ...Object.fromEntries(Object.entries(toggles).map(([k, v]) => [`t.${k}`, v.ctl])),
+      ...Object.fromEntries(Object.entries(dp).map(([k, v]) => [`d.${k}`, v.ctl])),
+      ...Object.fromEntries(Object.entries(lgf).map(([k, v]) => [`l.${k}`, v.ctl])),
+      'hm.city': hm.city.ctl, 'hm.homeYear': hm.homeYear.ctl, 'hm.startDate': hm.startDate.ctl, 'hm.condo': hm.condo.ctl,
+      title: title.ctl, start: startDate.ctl
+    };
+    const saveDraft = () => {
+      try {
+        const taskVals = Object.fromEntries(Object.entries(hm.qty).map(([k, c]) => [k, c.value]).filter(([, v]) => v && v !== '0'));
+        localStorage.setItem(DRAFT, JSON.stringify({ at: Date.now(), cur, jobType: jobType.ctl.value, customerId, pickedName, assemblies: general.assemblies, customItems: general.customItems, taskVals, v: Object.fromEntries(Object.entries(draftCtl).map(([k, c]) => [k, c.type === 'checkbox' ? c.checked : c.value])) }));
+      } catch { /* storage unavailable */ }
+    };
     const warnBox = el('div', { class: 'est-warns', role: 'status' }), drafted = el('div', { class: 'est-callout d-none' });
     const warnings = () => {
       const n = k => Number(w[k].ctl.value), out = [], L = n('length'), W = n('width'), H = n('ceilingHeight');
@@ -471,46 +597,76 @@
       if (n('windowCount') > 5) out.push('More than 5 windows in a bathroom is unusual.');
       return out;
     };
-    const showWarn = () => warnBox.replaceChildren(...warnings().map(t => el('p', { class: 'est-warn', text: `Check: ${t}` })));
-    const reset = () => { try { localStorage.removeItem(DRAFT); } catch { /* ignore */ } location.reload(); };
+    const showWarn = () => setKids(warnBox, warnings().map(t => el('p', { class: 'est-warn', text: `Check: ${t}` })));
+    const reset = () => { try { localStorage.removeItem(DRAFT); } catch { /* ignore */ } location.hash = '#new'; location.reload(); };
+    let savedTaskVals = null;
     try {
       const d = JSON.parse(localStorage.getItem(DRAFT) || 'null');
-      if (d && d.v && Date.now() - d.at < 7 * 864e5) {
+      if (d && d.v && Date.now() - d.at < 7 * 864e5 && !params.get('fresh')) {
         if (['bathroom', 'handyman', 'general'].includes(d.jobType)) jobType.ctl.value = d.jobType;
         if (Array.isArray(d.assemblies)) general.assemblies = d.assemblies;
         if (Array.isArray(d.customItems)) general.customItems = d.customItems;
+        if (d.taskVals) savedTaskVals = d.taskVals;
+        if (d.customerId && !params.get('customerId')) setPicked(d.customerId, d.pickedName || 'Selected customer');
         for (const [k, v] of Object.entries(d.v)) { const c = draftCtl[k]; if (c) { if (c.type === 'checkbox') c.checked = !!v; else c.value = v; } }
         generalRender();
-        cur = Math.min(d.cur || 0, 3);
-        drafted.classList.remove('d-none'); drafted.append(`Resumed your draft from ${new Date(d.at).toLocaleString()}. `, el('button', { type: 'button', class: 'btn btn-sm btn-outline-secondary', text: 'Start over', onclick: reset }));
+        cur = Math.min(d.cur || 0, stepDefs().length - 1);
+        drafted.classList.remove('d-none');
+        setKids(drafted, el('span', { text: `Resumed draft from ${new Date(d.at).toLocaleString()}. ` }),
+          el('button', { type: 'button', class: 'btn btn-sm btn-outline-secondary ms-1', text: 'Start over', onclick: reset }));
       }
     } catch { /* bad draft */ }
+    tasksLoaded.then(() => {
+      if (savedTaskVals) for (const [k, v] of Object.entries(savedTaskVals)) if (hm.qty[k]) hm.qty[k].value = v;
+      refresh();
+    }).catch(() => {});
+    const paramCustomerId = Number(params.get('customerId'));
+    if (paramCustomerId) {
+      api(`/api/estimator/customers/${paramCustomerId}`).then(({ customer: c }) => {
+        if (c) setPicked(c.id, c.name);
+        if (params.get('title') && !title.ctl.value) title.ctl.value = params.get('title');
+        saveDraft();
+      }).catch(() => {});
+    }
     stage.addEventListener('input', () => { saveDraft(); showWarn(); }); stage.addEventListener('change', saveDraft);
     stage.addEventListener('keydown', e => {
       if (e.key !== 'Enter' || e.target.tagName !== 'INPUT' || e.target.type === 'checkbox' || cur >= stepDefs().length - 1) return;
       e.preventDefault(); go(cur + 1);
     });
     const pins = [];
-    const summaryText = r => [`${title.ctl.value || 'Bathroom remodel'}`, `Estimated price: ${usd(r.totalCents)} (deposit ${usd(r.depositCents)})`, `Timeline: about ${r.schedule.days} working days${r.schedule.endDate ? `, finishing around ${r.schedule.endDate}` : ''}`, `Crew: ${r.crew}`, '', ...r.advisor.payments.map(p => `${p.name}: ${usd(p.cents)}`), '', 'Estimate is valid for 30 days. Hidden damage found when walls are opened is handled by written change order.'].join('\n');
+    const summaryText = r => [`${title.ctl.value || 'Bathroom remodel'}`, `Estimated price: ${usd(r.totalCents)} (deposit ${usd(r.depositCents)})`, `Timeline: about ${r.schedule.days} working days${r.schedule.endDate ? `, finishing around ${r.schedule.endDate}` : ''}`, `Crew: ${r.crew}`, '', ...(r.advisor?.payments || []).map(p => `${p.name}: ${usd(p.cents)}`), '', 'Estimate is valid for 30 days. Hidden damage found when walls are opened is handled by written change order.'].join('\n');
     const reviewTools = () => {
       const r = lastAdvice.r, note2 = el('span', { class: 'small text-muted', role: 'status' }), cmp = el('div', { class: 'mt-3' });
-      const drawPins = () => cmp.replaceChildren(...(pins.length ? [el('table', { class: 'table table-sm est-compare' }, el('thead', {}, el('tr', {}, ['Scenario', 'Price', 'Days', 'Crew', 'Profit'].map(h => el('th', { text: h })))), el('tbody', {}, pins.map(x => el('tr', {}, [x.label, usd(x.total), String(x.days), String(x.crew), usd(x.profit)].map(t => el('td', { text: t }))))))] : []));
+      const drawPins = () => setKids(cmp, pins.length ? el('table', { class: 'table table-sm est-compare' }, el('thead', {}, el('tr', {}, ['Scenario', 'Price', 'Days', 'Crew', 'Profit'].map(h => el('th', { text: h })))), el('tbody', {}, pins.map(x => el('tr', {}, [x.label, usd(x.total), String(x.days), String(x.crew), x.profit != null ? usd(x.profit) : 'n/a'].map(t => el('td', { text: t })))))) : null);
+      const copyBtn = btn('Copy customer summary', async () => { if (!lastAdvice.r) return; await copyText(summaryText(lastAdvice.r), copyBtn, 'Customer summary copied to clipboard.'); note2.textContent = 'Copied.'; }, 'btn-outline-primary');
       return el('div', { class: 'est-card est-tools' }, el('h3', { class: 'est-card-title', text: 'Share and compare' }), el('div', { class: 'd-flex flex-wrap gap-2 align-items-center' },
-        btn('Copy customer summary', async () => { if (!lastAdvice.r) return; await navigator.clipboard.writeText(summaryText(lastAdvice.r)); note2.textContent = 'Copied.'; }, 'btn-outline-primary'),
+        copyBtn,
         btn('Print this page', async () => { window.print(); }, 'btn-outline-secondary'),
-        btn('Pin to compare', async () => { const x = lastAdvice.r || r; if (!x) return; if (pins.length >= 4) pins.shift(); pins.push({ label: `${w.tier.ctl.selectedOptions[0].text} #${pins.length + 1}`, total: x.totalCents, days: x.schedule.days, crew: x.crew, profit: x.advisor.trueProfit.profitCents }); drawPins(); note2.textContent = 'Pinned. Go back, change an answer, and pin again.'; }, 'btn-outline-secondary'), note2), cmp);
+        btn('Pin to compare', async () => { const x = lastAdvice.r || r; if (!x) return; if (pins.length >= 4) pins.shift(); const lbl = isGeneral() ? 'General' : isHandyman() ? 'Handyman' : w.tier.ctl.selectedOptions[0].text; pins.push({ label: `${lbl} #${pins.length + 1}`, total: x.totalCents, days: x.schedule.days, crew: x.crew, profit: x.advisor?.trueProfit?.profitCents ?? null }); drawPins(); note2.textContent = 'Pinned. Go back, change an answer, and pin again.'; }, 'btn-outline-secondary'), note2), cmp);
     };
     handymanBox.addEventListener('input', refresh); handymanBox.addEventListener('change', refresh);
     refresh(); showWarn();
     const quick = check('Pre-fill line items with the quick estimator', true);
-    const create = btn('Create estimate', async () => {
+    const buildPayload = () => {
       const body = { title: title.ctl.value };
       if (customerId) body.customerId = customerId; else if (nc.name.ctl.value) body.newCustomer = Object.fromEntries(Object.entries(nc).map(([k, v]) => [k, v.ctl.value]));
       if (quick.ctl.checked) body.wizard = wizardValues(); if (fromVision) body.vision = true;
-      const { id } = await send('/api/estimator/estimates', body);
+      return body;
+    };
+    const create = btn('Create estimate', async () => {
+      const { id } = await send('/api/estimator/estimates', buildPayload());
+      try { localStorage.removeItem(DRAFT); } catch { /* ignore */ }
       location.hash = `#e/${id}`;
     }, 'btn-primary btn-lg w-100');
-    const resultsCard = card('Your estimate', preview, learned, advice, el('h4', { class: 'est-sub-title', text: 'Crew and hours by phase' }), phasesBox, processBox, advisorBox, insightBox, pdfBtn);
+    const createTiers = !isHandyman() && !isGeneral() ? btn('Create 3-Option Proposal (Good + Better + Best)', async () => {
+      const payload = buildPayload();
+      if (!payload.wizard) payload.wizard = wizardValues();
+      const { primaryId } = await send('/api/estimator/estimates/tiers', payload);
+      try { localStorage.removeItem(DRAFT); } catch { /* ignore */ }
+      notice('success', 'Created Good, Better, and Best proposals.');
+      location.hash = `#e/${primaryId}`;
+    }, 'btn-outline-primary w-100 mt-2') : null;
+    const resultsCard = card('Your estimate', preview, tiersBox, learned, advice, el('h4', { class: 'est-sub-title', text: 'Crew and hours by phase' }), phasesBox, processBox, advisorBox, insightBox, pdfBtn);
     renderStep();
     page('new', prog, liveTotal, stage, nav);
   }
@@ -526,25 +682,58 @@
       const qty = field('Qty', { type: 'number', inputmode: 'decimal', step: 'any', min: '0', value: String(l.qty) }), cost = field(`Unit cost ($/${l.unit})`, { type: 'number', inputmode: 'decimal', step: '0.01', min: '0', value: (l.cost_cents / 100).toFixed(2) });
       const name = field('Description', { maxlength: 200, value: l.name }), optional = check('Optional add-on (customer chooses)', l.optional);
       const body = el('div', { class: 'pt-2' }, name.wrap, el('div', { class: 'row' }, el('div', { class: 'col-6' }, qty.wrap), el('div', { class: 'col-6' }, cost.wrap)), optional.wrap,
-        el('div', { class: 'd-flex gap-2' }, btn('Save line', async () => { await send(`${base}/items/${l.id}`, { name: name.ctl.value, qty: Number(qty.ctl.value), cost: Number(cost.ctl.value), optional: optional.ctl.checked }); await refresh(); }, 'btn-primary'),
+        el('div', { class: 'd-flex flex-wrap gap-2' }, btn('Save line', async () => { await send(`${base}/items/${l.id}`, { name: name.ctl.value, qty: Number(qty.ctl.value), cost: Number(cost.ctl.value), optional: optional.ctl.checked }); await refresh(); }, 'btn-primary'),
+          btn('Duplicate', async () => { await send(`${base}/items`, { section: l.section, kind: l.kind, name: l.name, qty: l.qty, unit: l.unit, cost: l.cost_cents / 100, wastePct: l.waste_bp / 100, optional: l.optional }); await refresh(); }, 'btn-outline-secondary'),
           btn('Delete', async () => { await send(`${base}/items/${l.id}/delete`); await refresh(); }, 'btn-outline-danger')));
-      return el('details', { class: 'border-bottom py-2' }, el('summary', { class: 'd-flex justify-content-between gap-2' },
+      return el('details', { class: 'border-bottom py-2', 'data-line-text': `${l.name} ${l.section} ${kindLabel(l.kind)}`.toLowerCase() }, el('summary', { class: 'd-flex justify-content-between gap-2' },
         el('span', {}, `${l.name}${l.optional ? ' (optional)' : ''}`, el('span', { class: 'small text-muted d-block', text: `${l.qty} ${l.unit} \u00b7 ${kindLabel(l.kind)}${admin ? ` \u00b7 cost ${usd(l.cost)}` : ''}` })), el('strong', { text: usd(l.price) })), editable ? body : null);
     };
-    const secCards = sections.map(s => card(s || 'General', ...lines.filter(l => l.section === s).map(lineCard)));
+    const secFilter = lines.length > 6 ? field('Filter line items', { type: 'search', placeholder: 'Filter items by description, section or type...' }) : null;
+    const secCards = sections.map(s => {
+      const secLines = lines.filter(l => l.section === s);
+      const secTotal = secLines.filter(l => !l.optional || l.accepted).reduce((a, l) => a + l.price, 0);
+      return card(null, el('div', { class: 'd-flex justify-content-between align-items-center mb-2' }, el('h3', { class: 'est-card-title mb-0', text: s || 'General' }), el('span', { class: 'badge text-bg-light text-dark', text: usd(secTotal) })), ...secLines.map(lineCard));
+    });
+    if (secFilter) {
+      secFilter.ctl.addEventListener('input', () => {
+        const term = secFilter.ctl.value.trim().toLowerCase();
+        secCards.forEach(sc => {
+          let shown = 0;
+          sc.querySelectorAll('[data-line-text]').forEach(rowEl => { const ok = !term || rowEl.dataset.lineText.includes(term); rowEl.hidden = !ok; if (ok) shown++; });
+          sc.hidden = shown === 0;
+        });
+      });
+    }
 
-    // Add from the price book
+    // Add from the price book (clean in-app quantity modal)
     const cat = boot_.catalog, cats = [...new Set(cat.map(c => c.category))];
     const find = field('Search price book', { type: 'search', placeholder: 'tile, vanity, labor...' }), pick = el('div', { class: 'list-group mt-2' });
-    const addFromBook = async (c, qtyValue) => { await send(`${base}/items`, { catalogId: c.id, qty: qtyValue }); await refresh(); };
+    const addFromBook = async (c, qtyValue, optionalVal = false) => { await send(`${base}/items`, { catalogId: c.id, qty: qtyValue, optional: optionalVal }); await refresh(); };
+    const openBookItemModal = c => {
+      const qf = field(`Quantity (${c.unit})`, { type: 'number', inputmode: 'decimal', step: 'any', min: '0.01', value: '1' });
+      const optF = check('Mark as optional add-on (customer chooses)', false);
+      const prev = el('div', { class: 'est-callout' });
+      const updatePrev = () => {
+        const qn = Number(qf.ctl.value || 0);
+        const raw = Math.round(qn * (1 + (c.wasteBp || 0) / 10000) * c.costCents);
+        prev.textContent = `${c.category}${c.tier ? ` \u00b7 ${c.tier}` : ''} \u00b7 ${usd(c.costCents)}/${c.unit}${c.wasteBp ? ` (+${c.wasteBp / 100}% waste)` : ''} = Cost ${usd(raw)}`;
+      };
+      qf.ctl.addEventListener('input', updatePrev);
+      updatePrev();
+      openModal({ title: c.name, body: el('div', {}, qf.wrap, optF.wrap, prev), actions: [{ label: 'Add to estimate', cls: 'btn-primary', onClick: async () => {
+        const v = Number(qf.ctl.value);
+        if (!(v > 0)) throw new Error('Enter a quantity above zero.');
+        await addFromBook(c, v, optF.ctl.checked);
+      } }] });
+    };
     find.ctl.addEventListener('input', () => {
       const term = find.ctl.value.trim().toLowerCase();
-      pick.replaceChildren(...(term.length < 2 ? [] : cat.filter(c => `${c.name} ${c.category} ${c.tier}`.toLowerCase().includes(term)).slice(0, 15).map(c =>
-        el('button', { type: 'button', class: 'list-group-item list-group-item-action d-flex justify-content-between gap-2', onclick: act(async () => { const v = Number(prompt(`Quantity (${c.unit})`, '1')); if (v > 0) await addFromBook(c, v); }) },
-          el('span', { text: `${c.name}${c.tier ? ` (${c.tier})` : ''}` }), el('span', { class: 'text-nowrap small', text: `${usd(c.costCents)}/${c.unit}` })))));
+      setKids(pick, term.length < 2 ? [] : cat.filter(c => `${c.name} ${c.category} ${c.tier}`.toLowerCase().includes(term)).slice(0, 15).map(c =>
+        el('button', { type: 'button', class: 'list-group-item list-group-item-action d-flex justify-content-between gap-2', onclick: () => openBookItemModal(c) },
+          el('span', { text: `${c.name}${c.tier ? ` (${c.tier})` : ''}` }), el('span', { class: 'text-nowrap small', text: `${usd(c.costCents)}/${c.unit}` }))));
     });
     const browse = el('details', { class: 'mt-2' }, el('summary', { text: 'Browse by category' }), ...cats.map(k => el('details', { class: 'ms-2' }, el('summary', { text: k }), ...cat.filter(c => c.category === k).map(c =>
-      el('button', { type: 'button', class: 'list-group-item list-group-item-action d-flex justify-content-between gap-2', onclick: act(async () => { const v = Number(prompt(`Quantity (${c.unit})`, '1')); if (v > 0) await addFromBook(c, v); }) }, el('span', { text: `${c.name}${c.tier ? ` (${c.tier})` : ''}` }), el('span', { class: 'text-nowrap small', text: `${usd(c.costCents)}/${c.unit}` }))))));
+      el('button', { type: 'button', class: 'list-group-item list-group-item-action d-flex justify-content-between gap-2', onclick: () => openBookItemModal(c) }, el('span', { text: `${c.name}${c.tier ? ` (${c.tier})` : ''}` }), el('span', { class: 'text-nowrap small', text: `${usd(c.costCents)}/${c.unit}` }))))));
     const custom = { name: field('Custom item', { maxlength: 200 }), kind: select('Type', Object.entries(kinds), 'material'), qty: field('Qty', { type: 'number', inputmode: 'decimal', step: 'any', value: '1' }), unit: select('Unit', (boot_.units || ['ea']).map(u => [u, u]), (boot_.units || ['ea'])[0]), cost: field('Unit cost ($)', { type: 'number', inputmode: 'decimal', step: '0.01', min: '0' }), section: field('Section', { maxlength: 100, value: 'Extras' }) };
     const addCustom = btn('Add custom line', async () => { await send(`${base}/items`, { name: custom.name.ctl.value, kind: custom.kind.ctl.value, qty: Number(custom.qty.ctl.value), unit: custom.unit.ctl.value, cost: Number(custom.cost.ctl.value), section: custom.section.ctl.value }); await refresh(); }, 'btn-primary');
     const adders = editable ? card('Add items', find.wrap, pick, browse, el('hr'), el('div', { class: 'row' }, ...Object.values(custom).map(f => el('div', { class: 'col-6' }, f.wrap))), addCustom) : null;
@@ -595,15 +784,32 @@
       el('p', { class: 'small text-muted mt-2 mb-0', text: 'Keep site photos private to staff. Do not photograph people, faces or documents unless needed for the estimate.' })
     ) : null;
 
-    // Totals
+    // Totals, margin health & draw milestones
     const row = (label, value, cls = '') => el('div', { class: `d-flex justify-content-between py-1 ${cls}` }, el('span', { text: label }), el('span', { text: value }));
-    const totalsCard = el('div', { class: 'card card-body mb-3 border-primary' }, el('h3', { class: 'h5', text: 'Totals' }),
-      ...(admin ? Object.entries(t.byKind).filter(([, v]) => v).map(([k, v]) => row(`${kindLabel(k)} (cost)`, usd(v), 'text-muted small')) : []), admin ? row('Your cost', usd(t.costCents), 'text-muted small') : null,
+    const minMargin = Number(boot_.settings?.min_margin_pct || 8), targetMargin = Number(boot_.settings?.target_margin_pct || 20);
+    const marginBadge = admin && t.totalCents > 0 ? el('span', { class: `badge text-bg-${t.marginPct >= targetMargin ? 'success' : t.marginPct >= minMargin ? 'warning' : 'danger'}`, text: t.marginPct >= targetMargin ? `On target (${t.marginPct}%)` : t.marginPct >= minMargin ? `Acceptable margin (${t.marginPct}%)` : `Below ${minMargin}% floor (${t.marginPct}%)` }) : null;
+    const depositAmt = t.depositCents || 0, remainingAfterDep = Math.max(0, t.totalCents - depositAmt), midDraw = Math.round(remainingAfterDep / 2), finalDraw = Math.max(0, remainingAfterDep - midDraw);
+    const drawSchedule = t.totalCents > 0 ? el('div', { class: 'est-draw-grid' },
+      el('div', { class: 'est-draw-step' }, el('div', { class: 'small text-muted', text: `1. Signing deposit (${Math.round((e.depositBp || 0) / 100)}%)` }), el('strong', { text: usd(depositAmt) })),
+      el('div', { class: 'est-draw-step' }, el('div', { class: 'small text-muted', text: '2. Mid-job / rough-in' }), el('strong', { text: usd(midDraw) })),
+      el('div', { class: 'est-draw-step' }, el('div', { class: 'small text-muted', text: '3. Final walkthrough' }), el('strong', { text: usd(finalDraw) }))) : null;
+    const totalsCard = el('div', { class: 'card card-body mb-3 border-primary' }, el('div', { class: 'd-flex flex-wrap justify-content-between align-items-center gap-2 mb-2' }, el('h3', { class: 'h5 mb-0', text: 'Totals' }), marginBadge),
+      admin ? Object.entries(t.byKind).filter(([, v]) => v).map(([k, v]) => row(`${kindLabel(k)} (cost)`, usd(v), 'text-muted small')) : null, admin ? row('Your cost', usd(t.costCents), 'text-muted small') : null,
       row('Subtotal', usd(t.subtotalCents)), t.contingencyCents ? row('Contingency', usd(t.contingencyCents)) : null, t.discountCents ? row('Discount', `-${usd(t.discountCents)}`) : null, t.taxCents ? row('Sales tax', usd(t.taxCents)) : null,
       row('Total', usd(t.totalCents), 'fw-bold fs-4 border-top'), row('Deposit', usd(t.depositCents)), admin ? row('Profit', `${usd(t.profitCents)} (${t.marginPct}%)`, 'text-success') : null,
-      e.status === 'accepted' ? row('Paid / balance', `${usd(t.paidCents)} / ${usd(t.balanceCents)}`) : null);
+      e.status === 'accepted' ? row('Paid / balance', `${usd(t.paidCents)} / ${usd(t.balanceCents)}`) : null, drawSchedule);
 
-    // Admin workflow
+    // Admin workflow & material pick list
+    const openPickList = () => {
+      const matItems = lines.filter(l => l.kind !== 'labor' && (!l.optional || l.accepted));
+      const grouped = [...new Set(matItems.map(l => l.section || 'General'))].map(sec => ({ sec, rows: matItems.filter(l => (l.section || 'General') === sec) }));
+      const plainText = grouped.map(g => `${g.sec}:\n` + g.rows.map(l => { const buyQty = Math.ceil(l.qty * (1 + (l.waste_bp || 0) / 10000) * 100) / 100; return `- ${l.name}: ${buyQty} ${l.unit}${l.waste_bp ? ` (incl ${l.waste_bp / 100}% waste)` : ''}`; }).join('\n')).join('\n\n') || 'No material or equipment lines on this estimate.';
+      const body = el('div', {}, grouped.length ? grouped.map(g => el('div', { class: 'mb-3' }, el('strong', { class: 'd-block border-bottom pb-1 mb-1', text: g.sec }),
+        el('ul', { class: 'mb-0 ps-3 small' }, g.rows.map(l => { const buyQty = Math.ceil(l.qty * (1 + (l.waste_bp || 0) / 10000) * 100) / 100; return el('li', { text: `${l.name}: ${buyQty} ${l.unit}${l.waste_bp ? ` (${l.qty} + ${l.waste_bp / 100}% waste)` : ''}` }); }))))
+        : el('p', { class: 'text-muted', text: 'No material, equipment, or supply items found on this estimate.' }));
+      const cpBtn = btn('Copy pick list', () => copyText(plainText, cpBtn, 'Pick list copied.'), 'btn-primary');
+      openModal({ title: `Material Pick List \u00b7 ${e.number}`, body, actions: [{ label: 'Copy pick list', cls: 'btn-primary', onClick: () => { copyText(plainText, null, 'Material pick list copied.'); return true; } }] });
+    };
     const flow = [];
     if (admin) {
       if (['draft', 'sent'].includes(e.status)) flow.push(btn(e.status === 'sent' ? 'Resend to customer' : 'Send to customer', async () => { await send(`${base}/send`); notice('success', 'Estimate emailed. The customer can review, sign and pay in their account.'); await refresh(); }, 'btn-brass'));
@@ -612,7 +818,9 @@
       if (e.status !== 'accepted') flow.push(btn('Delete', async () => { if (confirm('Delete this estimate permanently?')) { await send(`${base}/delete`); location.hash = '#list'; } }, 'btn-outline-danger'));
       if (e.status === 'accepted') { flow.push(btn('Change order', async () => { const r = await send(`${base}/change-order`); location.hash = `#e/${r.id}`; }));
         if (!e.jobId) flow.push(btn('Create job', async () => { await send(`${base}/job`); notice('success', 'Job created. Assign crew in Admin \u2192 Jobs.'); await refresh(); }, 'btn-success')); }
+      if (e.jobId) flow.push(el('a', { class: 'btn btn-outline-success', href: `/admin/#jobs/${e.jobId}`, text: `Open Job #${e.jobId}` }));
     }
+    flow.push(btn('Pick list', () => openPickList(), 'btn-outline-dark'));
     flow.push(btn('Duplicate', async () => { const r = await send(`${base}/duplicate`); location.hash = `#e/${r.id}`; }));
     flow.push(el('a', { class: 'btn btn-outline-dark', href: `${base}/pdf`, target: '_blank', rel: 'noopener', text: 'PDF' }));
 
@@ -687,13 +895,17 @@
         el('p', { class: 'small text-muted mt-2 mb-0', text: 'Customers see the permit status, number, dates and inspections (not internal notes) in their account.' }));
     }
 
+    const customerPortalUrl = `${location.origin}/account/estimate/?id=${e.id}`;
+    const copyPortalBtn = btn('Copy portal link', async () => copyText(customerPortalUrl, copyPortalBtn, 'Customer portal link copied.'), 'btn-sm btn-outline-primary');
     page('list', el('p', {}, el('a', { href: '#list', text: '\u2190 All estimates' })),
       el('div', { class: 'd-flex flex-wrap justify-content-between gap-2 mb-2' }, el('h2', { class: 'h4 mb-0', text: `${e.number} \u00b7 ${e.title}` }), badge(e.status)),
-      el('p', { class: 'text-muted', text: `${data.customer ? `${data.customer.name}${data.customer.phone ? ` \u00b7 ${data.customer.phone}` : ''}${data.customer.address ? ` \u00b7 ${data.customer.address}` : ''}` : 'No customer attached'}${e.signedAt ? ` \u00b7 signed ${day(e.signedAt)}` : ''}` }),
+      el('div', { class: 'd-flex flex-wrap align-items-center justify-content-between gap-2 text-muted mb-3' },
+        el('span', { text: `${data.customer ? `${data.customer.name}${data.customer.phone ? ` \u00b7 ${data.customer.phone}` : ''}${data.customer.address ? ` \u00b7 ${data.customer.address}` : ''}` : 'No customer attached'}${e.signedAt ? ` \u00b7 signed ${day(e.signedAt)}` : ''}` }),
+        data.customer && ['sent', 'accepted'].includes(e.status) ? el('span', { class: 'd-flex gap-2' }, copyPortalBtn, el('a', { class: 'btn btn-sm btn-outline-dark', href: customerPortalUrl, target: '_blank', rel: 'noopener', text: 'Customer view' })) : null),
       e.status === 'accepted' ? el('div', { class: 'alert alert-info', text: 'This estimate is signed and locked. Use a change order for scope changes.' }) : null,
       !data.customer && editable ? customerAttach(base, refresh) : null,
-      totalsCard, ...(secCards.length ? secCards : [el('p', { class: 'text-muted', text: 'No line items yet. Add some below or re-run the quick estimator.' })]), adders, fieldCard, regen, permitsCard, toolsCard, outcomeCard, detailsCard, paymentsCard, docsCard,
-      el('div', { class: 'd-flex flex-wrap gap-2 mb-4' }, ...flow));
+      totalsCard, secFilter ? secFilter.wrap : null, ...(secCards.length ? secCards : [el('p', { class: 'text-muted', text: 'No line items yet. Add some below or re-run the quick estimator.' })]), adders, fieldCard, regen, permitsCard, toolsCard, outcomeCard, detailsCard, paymentsCard, docsCard,
+      el('div', { class: 'd-flex flex-wrap gap-2 mb-4' }, flow));
   }
 
   function customerAttach(base, refresh) {
@@ -701,7 +913,7 @@
     let timer;
     search.ctl.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(act(async () => {
       const { customers } = await api(`/api/estimator/customers?q=${encodeURIComponent(search.ctl.value)}`);
-      results.replaceChildren(...customers.map(c => el('button', { type: 'button', class: 'list-group-item list-group-item-action', text: c.name, onclick: act(async () => { await send(base, { customerId: c.id }); await refresh(); }) })));
+      setKids(results, customers.map(c => el('button', { type: 'button', class: 'list-group-item list-group-item-action', text: c.name, onclick: act(async () => { await send(base, { customerId: c.id }); await refresh(); }) })));
     }), 250); });
     return card(null, search.wrap, results);
   }
@@ -709,15 +921,46 @@
   // ---------- AI learning (admin)
   async function tasks() {
     const d = await api('/api/estimator/handyman/tasks');
-    const rows = d.tasks.map(t => {
-      const hrs = el('input', { class: 'form-control form-control-sm', type: 'number', step: '0.05', min: '0', value: String(t.hrs), 'aria-label': `Hours per ${t.unit}` });
-      const mat = el('input', { class: 'form-control form-control-sm', type: 'number', step: '0.01', min: '0', value: (t.matCents / 100).toFixed(2), 'aria-label': 'Material cost' });
-      const save = btn('Save', async () => { await send('/api/estimator/handyman/tasks', { code: t.code, hrs: hrs.value, mat: mat.value }); notice('success', 'Saved.'); }, 'btn-sm btn-outline-secondary');
-      return el('tr', {}, el('td', { text: t.category }), el('td', { text: `${t.name} (${t.unit})` }), el('td', {}, hrs), el('td', {}, mat), el('td', {}, save));
-    });
+    const qf = field('Search tasks', { type: 'search', placeholder: 'Filter by task name or category...' });
+    const cf = select('Category', [['', 'All categories'], ...d.categories.map(c => [c, c])], '');
+    const dirty = new Map();
+    const saveAllBtn = btn('Save all modified (0)', async () => {
+      if (!dirty.size) return;
+      const updates = [...dirty.values()];
+      for (const u of updates) await send('/api/estimator/handyman/tasks', u);
+      dirty.clear();
+      saveAllBtn.textContent = 'Save all modified (0)';
+      saveAllBtn.disabled = true;
+      notice('success', `Saved ${updates.length} task${updates.length === 1 ? '' : 's'}.`);
+    }, 'btn-primary');
+    saveAllBtn.disabled = true;
+    const markDirty = (code, hrsVal, matVal) => {
+      dirty.set(code, { code, hrs: hrsVal, mat: matVal });
+      saveAllBtn.textContent = `Save all modified (${dirty.size})`;
+      saveAllBtn.disabled = false;
+    };
+    const tbody = el('tbody');
+    const countNote = el('span', { class: 'small text-muted' });
+    const drawTasks = () => {
+      const term = qf.ctl.value.trim().toLowerCase(), catVal = cf.ctl.value;
+      const list = d.tasks.filter(t => (!catVal || t.category === catVal) && (!term || `${t.name} ${t.category} ${t.trade || ''}`.toLowerCase().includes(term)));
+      countNote.textContent = `Showing ${list.length} of ${d.tasks.length} tasks`;
+      setKids(tbody, list.map(t => {
+        const hrs = el('input', { class: 'form-control form-control-sm', type: 'number', step: '0.05', min: '0', value: String(t.hrs), 'aria-label': `Hours per ${t.unit}` });
+        const mat = el('input', { class: 'form-control form-control-sm', type: 'number', step: '0.01', min: '0', value: (t.matCents / 100).toFixed(2), 'aria-label': 'Material cost' });
+        const onEdit = () => { t.hrs = hrs.value; t.matCents = Math.round(Number(mat.value || 0) * 100); markDirty(t.code, hrs.value, mat.value); };
+        hrs.addEventListener('input', onEdit); mat.addEventListener('input', onEdit);
+        const save = btn('Save', async () => { await send('/api/estimator/handyman/tasks', { code: t.code, hrs: hrs.value, mat: mat.value }); dirty.delete(t.code); saveAllBtn.textContent = `Save all modified (${dirty.size})`; saveAllBtn.disabled = dirty.size === 0; notice('success', 'Saved.'); }, 'btn-sm btn-outline-secondary');
+        return el('tr', {}, el('td', { text: t.category }), el('td', { text: `${t.name} (${t.unit})` }), el('td', {}, hrs), el('td', {}, mat), el('td', {}, save));
+      }));
+    };
+    qf.ctl.addEventListener('input', drawTasks); cf.ctl.addEventListener('change', drawTasks);
+    drawTasks();
     const name = field('New task name', { maxlength: 200 }), cat = select('Category', d.categories.map(c => [c, c])), unit = select('Unit', ['ea', 'sf', 'lf', 'hr', 'ls'].map(u => [u, u])), nh = field('Hours per unit', { type: 'number', step: '0.05', min: '0', value: '1' }), nm = field('Material $ per unit', { type: 'number', step: '0.01', min: '0', value: '0' });
     page('tasks', card('Handyman task prices', el('p', { class: 'small text-muted', text: 'Reference hours and Home Depot material prices. Edit them to match your costs. Labor rates are in Defaults.' }),
-      el('div', { class: 'table-responsive' }, el('table', { class: 'table table-sm align-middle' }, el('thead', {}, el('tr', {}, ...['Category', 'Task', 'Hours', 'Material $', ''].map(h => el('th', { text: h })))), el('tbody', {}, ...rows)))),
+      el('div', { class: 'row g-2 align-items-end mb-2' }, el('div', { class: 'col-sm-6' }, qf.wrap), el('div', { class: 'col-sm-6' }, cf.wrap)),
+      el('div', { class: 'd-flex flex-wrap justify-content-between align-items-center gap-2 mb-3' }, countNote, saveAllBtn),
+      el('div', { class: 'table-responsive' }, el('table', { class: 'table table-sm align-middle' }, el('thead', {}, el('tr', {}, ['Category', 'Task', 'Hours', 'Material $', ''].map(h => el('th', { text: h })))), tbody))),
       card('Add a custom task', name.wrap, cat.wrap, unit.wrap, nh.wrap, nm.wrap, btn('Add task', async () => { await send('/api/estimator/handyman/tasks', { name: name.ctl.value, category: cat.ctl.value, unit: unit.ctl.value, hrs: nh.ctl.value, mat: nm.ctl.value }); await tasks(); }, 'btn-brass')));
   }
 
@@ -744,10 +987,11 @@
   // ---------- Price book (admin)
   async function priceBook() {
     const { catalog, settings: st } = await api('/api/estimator/bootstrap'); boot_.catalog = catalog;
-    const search = field('Search', { type: 'search' }), out = el('div');
+    const categories = [...new Set(catalog.map(c => c.category))].sort();
+    const search = field('Search', { type: 'search', placeholder: 'Item name or category...' }), catPick = select('Category', [['', 'All categories'], ...categories.map(c => [c, c])], ''), out = el('div');
     const draw = () => {
-      const term = search.ctl.value.trim().toLowerCase();
-      out.replaceChildren(...catalog.filter(c => !term || `${c.name} ${c.category}`.toLowerCase().includes(term)).slice(0, 60).map(c => {
+      const term = search.ctl.value.trim().toLowerCase(), catVal = catPick.ctl.value;
+      setKids(out, catalog.filter(c => (!catVal || c.category === catVal) && (!term || `${c.name} ${c.category}`.toLowerCase().includes(term))).slice(0, 80).map(c => {
         const cost = field('Unit cost ($)', { type: 'number', step: '0.01', min: '0', value: (c.costCents / 100).toFixed(2) }), name = field('Name', { value: c.name, maxlength: 200 }), waste = field('Waste %', { type: 'number', step: '0.5', min: '0', value: String(c.wasteBp / 100) });
         return el('details', { class: 'border-bottom py-2' }, el('summary', { class: 'd-flex justify-content-between gap-2' }, el('span', { text: `${c.name}${c.tier ? ` (${c.tier})` : ''}` }), el('span', { class: 'text-nowrap', text: `${usd(c.costCents)}/${c.unit}` })),
           el('div', { class: 'pt-2' }, name.wrap, el('div', { class: 'row' }, el('div', { class: 'col-6' }, cost.wrap), el('div', { class: 'col-6' }, waste.wrap)), el('div', { class: 'd-flex gap-2' },
@@ -755,11 +999,25 @@
             btn('Remove', async () => { if (confirm('Remove this item from the price book?')) { await send(`/api/estimator/catalog/${c.id}/delete`); await priceBook(); } }, 'btn-outline-danger'))));
       }));
     };
-    search.ctl.addEventListener('input', draw);
+    search.ctl.addEventListener('input', draw); catPick.ctl.addEventListener('change', draw);
+    const bulkPct = field('Adjustment % (e.g. 5 or -5)', { type: 'number', step: '0.5', min: '-50', max: '100', value: '5' });
+    const bulkCat = select('Category scope', [['', 'All categories'], ...categories.map(c => [c, c])], '');
+    const bulkKind = select('Type scope', [['', 'All cost types'], ...Object.entries(boot_.kinds && Object.keys(boot_.kinds).length ? boot_.kinds : KIND_FALLBACK)], 'material');
     const n = { name: field('Name', { maxlength: 200 }), category: field('Category', { maxlength: 100 }), kind: select('Type', Object.entries(boot_.kinds && Object.keys(boot_.kinds).length ? boot_.kinds : KIND_FALLBACK), 'material'), unit: select('Unit', (boot_.units || ['ea']).map(u => [u, u]), 'ea'), cost: field('Unit cost ($)', { type: 'number', step: '0.01', min: '0' }) };
-    page('book', card('Add price book item', el('div', { class: 'row' }, ...Object.values(n).map(f => el('div', { class: 'col-6' }, f.wrap))),
-      btn('Add item', async () => { await send('/api/estimator/catalog', { name: n.name.ctl.value, category: n.category.ctl.value, kind: n.kind.ctl.value, unit: n.unit.ctl.value, cost: Number(n.cost.ctl.value), tier: '', code: '' }); await priceBook(); }, 'btn-primary')),
-      card('Your costs', el('p', { class: 'small text-muted', text: 'These are your costs. Markup, contingency and tax are added on each estimate. Starter prices are Home Depot reference prices for our service area. Update them to match your suppliers.' }), el('p', { class: 'small', text: `Prices last updated ${st.prices_updated || 'n/a'}. ${st.price_source || ''}` }), search.wrap, out));
+    page('book',
+      card('Add price book item', el('div', { class: 'row' }, Object.values(n).map(f => el('div', { class: 'col-6' }, f.wrap))),
+        btn('Add item', async () => { await send('/api/estimator/catalog', { name: n.name.ctl.value, category: n.category.ctl.value, kind: n.kind.ctl.value, unit: n.unit.ctl.value, cost: Number(n.cost.ctl.value), tier: '', code: '' }); await priceBook(); }, 'btn-primary')),
+      card('Bulk price adjustment & export', el('p', { class: 'small text-muted', text: 'Adjust supplier material or labor rates across a category in one click, or export your full price book to CSV.' }),
+        el('div', { class: 'row' }, el('div', { class: 'col-md-4' }, bulkPct.wrap), el('div', { class: 'col-md-4' }, bulkCat.wrap), el('div', { class: 'col-md-4' }, bulkKind.wrap)),
+        el('div', { class: 'd-flex flex-wrap gap-2' },
+          btn('Apply percentage change', async () => {
+            if (!confirm(`Adjust matching items by ${bulkPct.ctl.value}%?`)) return;
+            const res = await send('/api/estimator/catalog/bulk', { percent: Number(bulkPct.ctl.value), category: bulkCat.ctl.value, kind: bulkKind.ctl.value });
+            notice('success', `Updated ${res.updated} price book items.`); await priceBook();
+          }, 'btn-outline-primary'),
+          el('a', { class: 'btn btn-outline-dark', href: '/api/estimator/catalog.csv', text: 'Export Price Book (CSV)' }))),
+      card('Your costs', el('p', { class: 'small text-muted', text: 'These are your costs. Markup, contingency and tax are added on each estimate. Starter prices are Home Depot reference prices for our service area. Update them to match your suppliers.' }), el('p', { class: 'small', text: `Prices last updated ${st.prices_updated || 'n/a'}. ${st.price_source || ''}` }),
+        el('div', { class: 'row g-2' }, el('div', { class: 'col-sm-7' }, search.wrap), el('div', { class: 'col-sm-5' }, catPick.wrap)), out));
     draw();
   }
 

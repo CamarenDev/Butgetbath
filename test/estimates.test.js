@@ -334,5 +334,66 @@ test('handyman jobs: tasks, plan, permits, tools and admin pricing', async () =>
     const again = await call('POST', '/api/estimator/advice', { inputs });
     assert.ok(again.data.totalCents > adv.data.totalCents || paint.matCents > 100);
     assert.equal((await call('POST', '/api/estimator/handyman/tasks', { code: 'nope', hrs: 1, mat: 1 })).res.status, 404);
-  } finally { await new Promise(resolve => server.close(resolve)); }
+  } finally { await new Promise(resolve => server.close(resolve)); try { fs.rmSync(dataDir, { recursive: true, force: true }); } catch {} }
+});
+
+test('estimator tier proposals, bulk catalog, CSV export and CRM pipeline bridges', async () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bbs-pipe-'));
+  const sent = [];
+  const server = createServer({ dataDir, siteUrl: 'http://localhost', adminEmails: ['admin@example.com'], notifyEmail: '', mailer: async m => { sent.push(m); }, gcal: { enabled: false, sync: async () => {} } });
+  await new Promise(resolve => server.listen(0, resolve));
+  const base = `http://localhost:${server.address().port}`;
+  let cookie = '';
+  const call = async (method, url, body) => {
+    const res = await fetch(base + url, { method, headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), ...(cookie ? { Cookie: cookie } : {}) }, body: body ? JSON.stringify(body) : undefined });
+    const set = res.headers.get('set-cookie'); if (set) cookie = set.split(';')[0];
+    const ct = res.headers.get('content-type') || '';
+    return { res, data: ct.includes('json') ? await res.json() : await res.text() };
+  };
+  try {
+    await call('POST', '/api/auth/register', { name: 'Admin', email: 'admin@example.com', password: 'correct-horse-1', consent: true });
+    await call('POST', '/api/auth/verify', { token: sent.at(-1).text.match(/token=([\w-]+)/)[1] });
+    await call('POST', '/api/auth/login', { email: 'admin@example.com', password: 'correct-horse-1' });
+
+    const boot = await call('GET', '/api/estimator/bootstrap');
+    assert.equal(boot.res.status, 200);
+    assert.equal(typeof boot.data.aiPhotos, 'boolean');
+
+    // Advice includes 3-tier comparison for bathrooms
+    const adv = await call('POST', '/api/estimator/advice', { inputs: { bathType: 'full', tier: 'better', length: 8, width: 5, ceilingHeight: 8, shower: 'walk_in' } });
+    assert.equal(adv.res.status, 200);
+    assert.equal(adv.data.tierOptions.length, 3);
+    assert.ok(adv.data.tierOptions[0].totalCents <= adv.data.tierOptions[1].totalCents && adv.data.tierOptions[1].totalCents <= adv.data.tierOptions[2].totalCents);
+
+    // Price book CSV export & bulk % update
+    const csv = await call('GET', '/api/estimator/catalog.csv');
+    assert.equal(csv.res.status, 200);
+    assert.ok(csv.data.includes('Code,Category,Name,Type,Unit,Unit Cost ($),Waste %,Tier'));
+    const tileBefore = boot.data.catalog.find(c => c.category === 'Tile' && c.kind === 'material');
+    const bulk = await call('POST', '/api/estimator/catalog/bulk', { percent: 10, category: 'Tile', kind: 'material' });
+    assert.equal(bulk.res.status, 200);
+    assert.ok(bulk.data.updated > 0);
+    const tileAfter = bulk.data.catalog.find(c => c.id === tileBefore.id);
+    assert.equal(tileAfter.costCents, Math.round(tileBefore.costCents * 1.1));
+
+    // Contact -> Customer promotion & lookup
+    const sub = await call('POST', '/api/submissions', { type: 'project', name: 'Jordan Lee', email: 'jordan@example.com', phone: '3315550199', location: 'Kane County', interest: 'Bathroom Remodeling', consent: true });
+    assert.equal(sub.res.status, 201);
+    const { contacts } = (await call('GET', '/api/admin/contacts')).data;
+    const contact = contacts.find(c => c.email === 'jordan@example.com');
+    const promoted = await call('POST', `/api/admin/contacts/${contact.id}/customer`, {});
+    assert.ok([200, 201].includes(promoted.res.status));
+    const lookup = await call('GET', `/api/estimator/customers/${promoted.data.customerId}`);
+    assert.equal(lookup.res.status, 200);
+    assert.equal(lookup.data.customer.email, 'jordan@example.com');
+
+    // Create 3-option tier set -> linked back from customer detail & job detail
+    const tiers = await call('POST', '/api/estimator/estimates/tiers', { customerId: promoted.data.customerId, title: 'Primary bath', wizard: { bathType: 'full', tier: 'better', length: 8, width: 5, ceilingHeight: 8, shower: 'walk_in' } });
+    assert.equal(tiers.res.status, 201);
+    assert.ok(tiers.data.ids.good && tiers.data.ids.better && tiers.data.ids.best && tiers.data.primaryId === tiers.data.ids.better);
+
+    const custDetail = await call('GET', `/api/admin/customers/${promoted.data.customerId}`);
+    assert.equal(custDetail.res.status, 200);
+    assert.equal(custDetail.data.estimates.length, 3);
+  } finally { await new Promise(resolve => server.close(resolve)); try { fs.rmSync(dataDir, { recursive: true, force: true }); } catch {} }
 });

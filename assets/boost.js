@@ -28,7 +28,7 @@
     var svg = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 260"><rect width="400" height="260" fill="#e8eefc"/><path d="M0 200l110-80 80 60 70-50 140 90v40H0z" fill="#c7d6f7"/><circle cx="300" cy="70" r="26" fill="#fff"/></svg>');
     $$('img').forEach(function (img) {
       img.decoding = 'async';
-      if (!img.complete) { img.classList.add('img-loading'); img.addEventListener('load', function () { img.classList.remove('img-loading'); }, { once: true }); }
+      if (!img.complete && img.loading !== 'lazy') { img.classList.add('img-loading'); img.addEventListener('load', function () { img.classList.remove('img-loading'); }, { once: true }); }
       img.addEventListener('error', function () { img.classList.remove('img-loading'); if (img.dataset.fallback) return; img.dataset.fallback = '1'; img.src = svg; });
       if (img.complete && img.naturalWidth === 0 && img.src && !img.dataset.fallback) { img.dataset.fallback = '1'; img.src = svg; }
     });
@@ -155,13 +155,16 @@
       });
     });
     window.addEventListener('beforeunload', function (e) { if (dirty && !sending && !$('.thank-you')) { e.preventDefault(); e.returnValue = ''; } });
-    document.addEventListener('bbs:sent', function () { dirty = false; });
+    document.addEventListener('bbs:sent', function () { dirty = false; sending = false; });
+    document.addEventListener('bbs:submitted', function () { dirty = false; sending = false; });
     window.addEventListener('pagehide', function () { dirty = false; });
   });
 
   // 15 caps lock, 16 show or hide password, 18 strength meter
   run(function passwords() {
-    $$('input[type=password]').forEach(function (i) {
+    var enhancePw = function (i) {
+      if (!i || i.dataset.pwEnhanced || i.closest('.pw-wrap')) return;
+      i.dataset.pwEnhanced = '1';
       var wrap = document.createElement('div'); wrap.className = 'pw-wrap'; i.parentNode.insertBefore(wrap, i); wrap.append(i);
       var t = document.createElement('button'); t.type = 'button'; t.className = 'pw-toggle'; t.textContent = 'Show'; t.setAttribute('aria-label', 'Show password'); t.setAttribute('aria-pressed', 'false');
       t.addEventListener('click', function () { var s = i.type === 'password'; i.type = s ? 'text' : 'password'; t.textContent = s ? 'Hide' : 'Show'; t.setAttribute('aria-label', s ? 'Hide password' : 'Show password'); t.setAttribute('aria-pressed', String(s)); });
@@ -177,7 +180,19 @@
           m.dataset.level = label.toLowerCase(); m.textContent = label ? 'Password strength: ' + label : '';
         });
       }
-    });
+    };
+    $$('input[type=password]').forEach(enhancePw);
+    if ('MutationObserver' in window && document.body) {
+      new MutationObserver(function (list) {
+        list.forEach(function (m) {
+          m.addedNodes.forEach(function (n) {
+            if (n.nodeType !== 1) return;
+            if (n.matches && n.matches('input[type=password]')) enhancePw(n);
+            else if (n.querySelectorAll) n.querySelectorAll('input[type=password]').forEach(enhancePw);
+          });
+        });
+      }).observe(document.body, { childList: true, subtree: true });
+    }
   });
 
   // 17 Suggest the right address for common email typos

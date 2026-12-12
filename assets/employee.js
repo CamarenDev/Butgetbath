@@ -2,12 +2,15 @@
 (() => {
   const root = document.querySelector('[data-employee-page]');
   if (!root) return;
+  const flatKids = kids => kids.flat(Infinity).filter(k => k != null && k !== false);
   const el = (tag, props = {}, ...kids) => {
     const n = document.createElement(tag);
     for (const [k, v] of Object.entries(props)) { if (v === false || v == null) continue; if (k === 'class') n.className = v; else if (k === 'text') n.textContent = v; else if (k.startsWith('on')) n.addEventListener(k.slice(2), v); else n.setAttribute(k, v === true ? '' : v); }
-    n.append(...kids.flat().filter(k => k != null && k !== false));
+    n.append(...flatKids(kids));
     return n;
   };
+  const appendKids = (n, ...kids) => { n.append(...flatKids(kids)); return n; };
+  const setKids = (n, ...kids) => { n.replaceChildren(...flatKids(kids)); return n; };
   const api = async (url, options = {}) => {
     const response = await fetch(url, options);
     const data = await response.json().catch(() => ({}));
@@ -64,7 +67,7 @@
 
   let me = null;
   let tab = location.hash.slice(1) || 'clock';
-  const TABS = [['clock', 'Clock'], ['jobs', 'Jobs'], ['hours', 'Hours'], ['pay', 'Pay'], ['contracts', 'Contracts'], ['requests', 'Requests'], ['kb', 'Knowledge base'], ['documents', 'Documents'], ['experience', 'My experience']];
+  const TABS = [['clock', 'Clock'], ['jobs', 'Jobs'], ['hours', 'Hours'], ['pay', 'Pay'], ['contracts', 'Contracts'], ['requests', 'Requests'], ['kb', 'Knowledge base'], ['tools', 'Tool library'], ['documents', 'Documents'], ['experience', 'My experience']];
 
   // ---------- Sections
   async function jobs(box) {
@@ -155,7 +158,7 @@
         data = d;
         const today = new Date().toISOString().slice(0, 10);
         const date = field('Date', { type: 'date', value: today, max: today }), status = field('How is the job going?', {}, 'select');
-        status.ctl.append(Object.entries(d.statuses).map(([v, t]) => el('option', { value: v, text: t })));
+        appendKids(status.ctl, Object.entries(d.statuses).map(([v, t]) => el('option', { value: v, text: t })));
         const percent = field('Percent complete', { type: 'number', min: '0', max: '100', step: '5', value: '0' });
         const summary = field('How did today go? What did you finish?', { rows: 3, maxlength: 4000 }, 'textarea'), remaining = field('What is left to do?', { rows: 2, maxlength: 3000 }, 'textarea');
         const problems = field('Problems that happened (leave blank if none)', { rows: 2, maxlength: 3000 }, 'textarea'), materials = field('Materials or tools we need', { rows: 2, maxlength: 2000 }, 'textarea');
@@ -166,8 +169,8 @@
           button('Submit daily check-in', async () => { draw(await send(`${url}/report`, { date: date.ctl.value, status: status.ctl.value, percent: percent.ctl.value, summary: summary.ctl.value, remaining: remaining.ctl.value, problems: problems.ctl.value, materials: materials.ctl.value })); notice('success', 'Daily check-in saved.'); }, 'btn-dark'));
 
         const phase = field('Stage of the job', {}, 'select'), kind = field('Type', {}, 'select'), caption = field('Caption (what is in the picture)', { maxlength: 300 });
-        phase.ctl.append(d.phases.map(p => el('option', { value: p, text: p.replace('-', ' ') })));
-        kind.ctl.append(d.kinds.filter(k => k !== 'consent').map(k => el('option', { value: k, text: k })));
+        appendKids(phase.ctl, d.phases.map(p => el('option', { value: p, text: p.replace('-', ' ') })));
+        appendKids(kind.ctl, d.kinds.filter(k => k !== 'consent').map(k => el('option', { value: k, text: k })));
         const files = el('input', { type: 'file', class: 'form-control', accept: 'image/jpeg,image/png,image/webp,video/mp4,video/quicktime,video/webm', multiple: true, 'aria-label': 'Photos or videos' });
         const uploadStatus = el('div', { class: 'mt-2', role: 'status', 'aria-live': 'polite' });
         const photos = card('Job photos and videos', el('p', { class: 'small text-muted', text: 'Take photos at every stage: before, during, after, and any problem. They are saved with the job for future reference.' }),
@@ -179,7 +182,7 @@
           }, 'btn-dark'));
 
         const type = field('What happened?', {}, 'select'), desc = field('Describe it clearly (what you found or what you need to do)', { rows: 3, maxlength: 4000 }, 'textarea'), owner = field('Homeowner name', { maxlength: 120 });
-        type.ctl.append(Object.entries(d.liabilityTypes).map(([v, t]) => el('option', { value: v, text: t })));
+        appendKids(type.ctl, Object.entries(d.liabilityTypes).map(([v, t]) => el('option', { value: v, text: t })));
         const agree = el('input', { type: 'radio', name: `ok-${j.id}`, class: 'form-check-input', checked: true }), refuse = el('input', { type: 'radio', name: `ok-${j.id}`, class: 'form-check-input' });
         const video = el('input', { type: 'file', class: 'form-control', accept: 'video/*', capture: 'environment', 'aria-label': 'Consent video' });
         const pad = signaturePad();
@@ -226,7 +229,7 @@
         next.customerPhone ? el('a', { class: 'btn btn-outline-dark', href: `tel:${next.customerPhone.replace(/[^+0-9]/g, '')}`, text: 'Call customer' }) : null,
         el('button', { class: 'btn btn-dark', type: 'button', onclick: () => { document.getElementById(`job-${next.id}`)?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); }, text: next.status === 'open' ? 'Open job details' : 'View active job' }))) : null;
     const activeCards = active.map(j => { const node = jobCard(j, true); node.id = `job-${j.id}`; return node; });
-    box.append(nextAction, el('h2', { class: 'h4', text: 'My jobs' }), active.length ? activeCards : empty('No jobs assigned to you right now.'),
+    appendKids(box, nextAction, el('h2', { class: 'h4', text: 'My jobs' }), active.length ? activeCards : empty('No jobs assigned to you right now.'),
       el('h2', { class: 'h4 mt-4', text: 'Open jobs' }), open.length ? open.map(j => jobCard(j, false)) : empty('No open jobs at the moment.'),
       el('h2', { class: 'h4 mt-4', text: 'Job history' }), history.length ? history.map(j => jobCard(j, true)) : empty('Completed jobs will appear here.'));
   }
@@ -235,8 +238,8 @@
     const d = await api('/api/employee/hours');
     const date = field('Date', { type: 'date', value: new Date().toISOString().slice(0, 10) }), amount = field('Hours', { type: 'number', min: '0.25', max: '24', step: '0.25' });
     const job = field('Job (optional)', {}, 'select'), note = field('Note', { maxlength: 500 });
-    job.ctl.append(el('option', { value: '', text: 'No specific job' }), d.jobs.map(j => el('option', { value: String(j.id), text: `#${j.id} ${j.title}` })));
-    box.append(
+    appendKids(job.ctl, el('option', { value: '', text: 'No specific job' }), d.jobs.map(j => el('option', { value: String(j.id), text: `#${j.id} ${j.title}` })));
+    appendKids(box,
       el('div', { class: 'row g-3 mb-3' }, [['Approved hours', hrs(d.totals.approvedMinutes)], ['Waiting for approval', hrs(d.totals.pendingMinutes)]].map(([l, v]) => el('div', { class: 'col-6' }, card(null, el('div', { class: 'h4 mb-0', text: v }), el('div', { class: 'text-muted small', text: l }))))),
       card('Log hours', el('div', { class: 'row' }, el('div', { class: 'col-md-3' }, date.wrap), el('div', { class: 'col-md-3' }, amount.wrap), el('div', { class: 'col-md-6' }, job.wrap)), note.wrap,
         button('Add hours', async () => { await send('/api/employee/hours', { date: date.ctl.value, hours: amount.ctl.value, jobId: job.ctl.value, note: note.ctl.value }); notice('success', 'Hours submitted for approval.'); await render(); }, 'btn-brass')),
@@ -246,14 +249,14 @@
 
   async function pay(box) {
     const d = await api('/api/employee/payments'), t = d.totals;
-    box.append(el('div', { class: 'row g-3 mb-3' }, [['Earned (approved hours)', money(t.earnedCents)], ['Paid so far', money(t.paidCents)], ['Balance owed', money(t.balanceCents)], ['Hourly rate', money(d.rateCents)]].map(([l, v]) => el('div', { class: 'col-6 col-lg-3' }, card(null, el('div', { class: 'h4 mb-0', text: v }), el('div', { class: 'text-muted small', text: l }))))),
+    appendKids(box, el('div', { class: 'row g-3 mb-3' }, [['Earned (approved hours)', money(t.earnedCents)], ['Paid so far', money(t.paidCents)], ['Balance owed', money(t.balanceCents)], ['Hourly rate', money(d.rateCents)]].map(([l, v]) => el('div', { class: 'col-6 col-lg-3' }, card(null, el('div', { class: 'h4 mb-0', text: v }), el('div', { class: 'text-muted small', text: l }))))),
       card('Payment history', d.payments.length ? table(['Date', 'Amount', 'Method', 'Note'], d.payments.map(p => el('tr', {}, el('td', { text: day(p.paidOn) }), el('td', { text: money(p.amountCents) }), el('td', { text: p.method }), el('td', { text: p.memo })))) : empty('No payments recorded yet.')));
   }
 
   async function contracts(box) {
     const { contracts: list } = await api('/api/employee/contracts');
-    if (!list.length) return box.append(empty('No contracts yet.'));
-    box.append(list.map(c => {
+    if (!list.length) return appendKids(box, empty('No contracts yet.'));
+    appendKids(box, list.map(c => {
       const name = field('Type your full name to sign', { autocomplete: 'name' }), agree = el('input', { class: 'form-check-input', type: 'checkbox', id: `ag${c.id}` });
       return card(c.title, el('div', { class: 'mb-2' }, badge(c.status), c.signedAt ? el('span', { class: 'text-muted small', text: ` Signed by ${c.signedName} on ${stamp(c.signedAt)}` }) : null),
         el('div', { class: 'contract-text border rounded p-3 mb-3 pre-wrap', text: c.body }),
@@ -530,7 +533,7 @@
         el('ul', { class: 'small text-muted' }, el('li', { text: 'Leave the screen on and this page open: phones pause location sharing for pages in the background.' }), el('li', { text: 'If location stays off for a few minutes or you leave the job site, the office is alerted and you are clocked out automatically. Time away from the site is not paid.' }), el('li', { text: `Lunch: tap Start lunch for an unpaid break (up to ${d.lunchMaxMinutes} minutes). Location pauses, and you tap End lunch back on the job site to clock back in.` }))));
     } else {
       const job = field('Job', {}, 'select');
-      job.ctl.append(el('option', { value: '', text: 'No specific job (shop, supplies, travel)' }), d.jobs.map(j => el('option', { value: String(j.id), text: `#${j.id} ${j.title}` })));
+      appendKids(job.ctl, el('option', { value: '', text: 'No specific job (shop, supplies, travel)' }), d.jobs.map(j => el('option', { value: String(j.id), text: `#${j.id} ${j.title}` })));
       const agree = el('input', { class: 'form-check-input', type: 'checkbox', id: 'gps-consent' });
       const state = el('p', { class: 'small text-muted mb-3', text: 'Location access: checking\u2026' });
       navigator.permissions?.query({ name: 'geolocation' }).then(s => { const show = () => { state.textContent = `Location access: ${s.state === 'granted' ? 'allowed' : s.state === 'denied' ? 'BLOCKED. Allow location for this site in your phone/browser settings, then reload.' : 'you will be asked to allow it when you clock in'}`; }; show(); s.onchange = show; }).catch(() => { state.textContent = 'Location access: you will be asked to allow it when you clock in.'; });
@@ -553,7 +556,26 @@
       el('p', { class: 'small text-muted mt-2 mb-0', text: 'Each shift is added to your hours for approval when you clock out.' })));
   }
 
-  const SECTIONS = { clock, jobs, hours, pay, contracts, requests, kb, documents, experience: box => window.bbsOnboarding.experienceTab(box) };
+  async function tools(box) {
+    const { tools: rows = [] } = await api('/api/tools/library');
+    const search = field('Filter tools', { type: 'search', placeholder: 'Search tool name or group' });
+    const list = el('div', { class: 'row g-3' });
+    const draw = () => {
+      const term = search.ctl.value.trim().toLowerCase();
+      const shown = rows.filter(t => !term || `${t.name} ${t.group || ''} ${t.note || ''}`.toLowerCase().includes(term));
+      setKids(list, shown.length ? shown.map(t => el('div', { class: 'col-6 col-md-4 col-lg-3' },
+        el('div', { class: 'card h-100 p-2' },
+          t.url ? el('img', { src: t.url, alt: t.name, class: 'tool-thumb mb-2', style: 'width:100%;height:120px;object-fit:cover;margin-right:0', loading: 'lazy' }) : null,
+          el('strong', { class: 'small', text: t.name }),
+          t.group ? el('span', { class: 'text-muted small', text: t.group }) : null,
+          t.note ? el('span', { class: 'text-muted small', text: t.note }) : null))) : empty('No matching tools found.'));
+    };
+    search.ctl.addEventListener('input', draw);
+    draw();
+    appendKids(box, search.wrap, list);
+  }
+
+  const SECTIONS = { clock, jobs, hours, pay, contracts, requests, kb, tools, documents, experience: box => window.bbsOnboarding.experienceTab(box) };
 
   async function render() {
     const summary = await api('/api/employee/me');
@@ -565,25 +587,33 @@
     alertBox = el('div', { role: 'status', 'aria-live': 'polite' });
     const body = el('div');
     root.className = '';
-    root.replaceChildren(
+    setKids(root,
       el('div', { class: 'd-flex flex-wrap justify-content-between align-items-center gap-3 mb-3' }, el('div', {}, el('h2', { class: 'h3 mb-0', text: `Hi, ${summary.profile.name.split(' ')[0]}` }), el('span', { class: 'text-muted', text: [summary.profile.roleTitle, summary.profile.email].filter(Boolean).join(' \u00b7 ') })),
-        el('div', { class: 'd-flex flex-wrap gap-2' }, summary.profile.canEstimate ? el('a', { class: 'btn btn-sm btn-brass', href: '/estimator/', text: 'Estimator' }) : null, button('Sign out', async () => { await send('/api/auth/logout', {}); await boot(); }))),
+        el('div', { class: 'd-flex flex-wrap gap-2' }, summary.admin ? el('a', { class: 'btn btn-sm btn-outline-dark', href: '/admin/', text: 'Admin Portal' }) : null, summary.profile.canEstimate ? el('a', { class: 'btn btn-sm btn-brass', href: '/estimator/', text: 'Estimator' }) : null, button('Sign out', async () => { await send('/api/auth/logout', {}); await boot(); }))),
       el('ul', { class: 'nav nav-pills mb-4 flex-wrap', role: 'tablist' }, TABS.map(([id, label]) => el('li', { class: 'nav-item' }, el('a', { class: `nav-link${id === tab ? ' active' : ''}`, href: `#${id}`, 'aria-current': id === tab ? 'page' : null, onclick: e => { e.preventDefault(); tab = id; history.replaceState(null, '', `#${id}`); render().catch(() => {}); } }, label, badgeFor[id] ? el('span', { class: 'badge text-bg-danger ms-2', text: String(badgeFor[id]) }) : null)))),
       alertsBar(), clockBar(), alertBox, body);
     await SECTIONS[tab](body);
   }
 
   function login(message) {
-    const email = field('Email', { type: 'email', autocomplete: 'email' }), password = field('Password', { type: 'password', autocomplete: 'current-password' });
+    const email = field('Email', { type: 'email', autocomplete: 'email', required: true }), password = field('Password', { type: 'password', autocomplete: 'current-password', required: true });
     const status = el('div', { class: message ? 'alert alert-warning mt-3' : 'mt-3', role: 'status', 'aria-live': 'polite', text: message || '' });
     const submit = async e => {
       e.preventDefault();
+      if (!email.ctl.value.trim() || !password.ctl.value) {
+        status.className = 'alert alert-danger mt-3';
+        status.textContent = 'Please enter your email and password.';
+        return;
+      }
       try { await send('/api/auth/login', { email: email.ctl.value, password: password.ctl.value }); await boot(); } catch (error) { status.className = 'alert alert-danger mt-3'; status.textContent = error.message; }
     };
     root.className = '';
     root.replaceChildren(el('div', { class: 'row justify-content-center' }, el('div', { class: 'col-lg-5' }, el('form', { class: 'card card-body p-4 shadow', onsubmit: submit, novalidate: true },
       el('h2', { class: 'h4', text: 'Employee sign in' }), el('p', { class: 'text-muted', text: 'Accounts are created by the office after you are hired. Check your email for the setup link.' }), email.wrap, password.wrap,
-      el('button', { class: 'btn btn-brass', type: 'submit', text: 'Sign in' }), status, el('p', { class: 'mt-3 mb-0 small' }, el('a', { href: '/account/forgot-password/', text: 'Forgot your password?' }))))));
+      el('button', { class: 'btn btn-brass', type: 'submit', text: 'Sign in' }), status,
+      el('p', { class: 'mt-3 mb-0 small d-flex justify-content-between flex-wrap gap-2' },
+        el('a', { href: '/account/forgot-password/', text: 'Forgot your password?' }),
+        el('a', { href: '/', text: 'Back to website' }))))));
   }
 
   async function boot() {
@@ -593,5 +623,9 @@
       root.textContent = e.message;
     }
   }
+  window.addEventListener('hashchange', () => {
+    const h = location.hash.slice(1) || 'clock';
+    if (SECTIONS[h] && h !== tab && me) { tab = h; render().catch(() => {}); }
+  });
   boot();
 })();

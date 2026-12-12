@@ -24,8 +24,8 @@ SRC_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 # Built-in defaults so nothing has to be typed in; every one can still be overridden with an option.
 DEFAULT_DOMAIN="budgetbathsolutions.com"
-DEFAULT_ADMIN_EMAIL="lcamarerna1@gmail.com"
-DEFAULT_DEV_EMAIL="lcamarerna1+dev@gmail.com"   # Gmail delivers +dev mail to the same inbox
+DEFAULT_ADMIN_EMAIL="lcamarena1@gmail.com"
+DEFAULT_DEV_EMAIL="lcamarena1+dev@gmail.com"   # Gmail delivers +dev mail to the same inbox
 DOMAIN=""
 ADMIN_EMAIL="" DEV_EMAIL="" NOTIFY_EMAIL="" PHONE="" RESEND_KEY="" LE_EMAIL=""
 REPO_URL="https://github.com/CamarenDev/Butgetbath.git"
@@ -92,7 +92,7 @@ done
 if [ "$UNINSTALL" -eq 1 ]; then
   step "Uninstalling"
   systemctl disable --now "$SERVICE" 2>/dev/null || true
-  rm -f "/etc/systemd/system/$SERVICE.service" "/etc/nginx/sites-enabled/$APP_NAME" "/etc/nginx/sites-available/$APP_NAME"
+  rm -f "/etc/systemd/system/$SERVICE.service" "/etc/nginx/sites-enabled/$APP_NAME" "/etc/nginx/sites-available/$APP_NAME" "/etc/nginx/sites-enabled/$APP_NAME.conf" "/etc/nginx/sites-available/$APP_NAME.conf"
   systemctl daemon-reload
   command -v nginx >/dev/null && nginx -t 2>/dev/null && systemctl reload nginx || true
   rm -rf "$APP_DIR"
@@ -331,7 +331,7 @@ if [ -z "$(get_env VAPID_PUBLIC_KEY)" ] || [ -z "$(get_env VAPID_PRIVATE_KEY)" ]
   ok "Created browser-notification VAPID keys"
 fi
 set_env VAPID_SUBJECT "mailto:$NOTIFY_EMAIL"
-if [ -n "$RESEND_KEY" ] && [ -n "$DOMAIN" ] && get_env EMAIL_FROM | grep -q 'yourdomain.com'; then
+if [ -n "$(get_env RESEND_API_KEY)" ] && [ -n "$DOMAIN" ] && get_env EMAIL_FROM | grep -q 'yourdomain.com'; then
   set_env EMAIL_FROM "Budget Bath Solutions <hello@${DOMAIN#www.}>"
   warn "Emails are sent from hello@${DOMAIN#www.}. That domain must be verified in your Resend account, or change EMAIL_FROM in $ENV_FILE."
 fi
@@ -536,7 +536,7 @@ server {
 }
 EOF
       fi
-    } > "/etc/nginx/sites-available/$APP_NAME"
+    } > "/etc/nginx/sites-available/$APP_NAME.conf"
   }
   # Other vhosts (e.g. CloudPanel's own) that claim the same domain or the default site would
   # shadow ours or fail on duplicate listeners, so they are moved aside (backed up, never deleted).
@@ -564,7 +564,7 @@ EOF
         [ -d "$dir" ] || continue
         while IFS= read -r f; do
           [ -e "$f" ] || [ -L "$f" ] || continue
-          [ "$(basename "$f")" = "$APP_NAME" ] && continue
+          [ "$(basename "$f")" = "$APP_NAME" ] || [ "$(basename "$f")" = "$APP_NAME.conf" ] && continue
           grep -qE "^[[:space:]]*server_name[^;]*${DOMAIN//./\\.}([[:space:];]|$)" "$f" 2>/dev/null &&
             CONFLICTS="${CONFLICTS}${CONFLICTS:+$'\n'}$f"
         done < <(find "$dir" \( -type f -o -type l \) -print 2>/dev/null)
@@ -573,7 +573,7 @@ EOF
     while IFS= read -r f; do
       [ -n "$f" ] || continue
       [ -e "$f" ] || [ -L "$f" ] || continue
-      if [ "$f" = "/etc/nginx/sites-available/$APP_NAME" ] || [ "$f" = "/etc/nginx/sites-enabled/$APP_NAME" ]; then continue; fi
+      if [ "$f" = "/etc/nginx/sites-available/$APP_NAME" ] || [ "$f" = "/etc/nginx/sites-enabled/$APP_NAME" ] || [ "$f" = "/etc/nginx/sites-available/$APP_NAME.conf" ] || [ "$f" = "/etc/nginx/sites-enabled/$APP_NAME.conf" ]; then continue; fi
       relative="${f#/}"
       install -d -m 0700 "$BACKUP_DIR/$(dirname "$relative")"
       mv "$f" "$BACKUP_DIR/$relative"
@@ -582,7 +582,8 @@ EOF
     done <<<"$CONFLICTS"
   fi
   write_nginx_vhost
-  ln -sf "/etc/nginx/sites-available/$APP_NAME" "/etc/nginx/sites-enabled/$APP_NAME"
+  rm -f "/etc/nginx/sites-enabled/$APP_NAME"
+  ln -sf "/etc/nginx/sites-available/$APP_NAME.conf" "/etc/nginx/sites-enabled/$APP_NAME.conf"
   [ -n "$DOMAIN" ] && rm -f /etc/nginx/sites-enabled/default
   nginx -t >/dev/null 2>&1 || { nginx -t; die "nginx configuration test failed."; }
   systemctl enable nginx >/dev/null 2>&1

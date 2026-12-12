@@ -25,7 +25,7 @@ document.querySelectorAll('form[data-form]').forEach(form => {
       const response = await fetch(form.action, { method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': form.dataset.submissionKey }, body: JSON.stringify(data), signal: window.AbortSignal && AbortSignal.timeout ? AbortSignal.timeout(20000) : undefined });
       const result = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(result.error || 'Something went wrong.');
-      form.dispatchEvent(new CustomEvent('bbs:submitted'));
+      form.dispatchEvent(new CustomEvent('bbs:submitted', { bubbles: true }));
       window.location.assign('/thank-you/');
     } catch (error) {
       status.className = 'form-status mt-3 alert alert-danger';
@@ -154,7 +154,9 @@ document.querySelectorAll('form[data-form]').forEach(form => {
           button.classList.toggle('active', button === tier);
           button.setAttribute('aria-pressed', String(button === tier));
         });
-        photo.querySelector('img').src = tier.dataset.image;
+        const imgEl = photo.querySelector('img');
+        imgEl.src = tier.dataset.image;
+        imgEl.alt = (imgEl.alt || '').replace(/Tier \d/, `Tier ${selected}`);
         photo.dataset.src = tier.dataset.image;
         photo.dataset.title = photo.dataset.title.replace(/Tier \d/, `Tier ${selected}`);
         photo.setAttribute('aria-label', photo.getAttribute('aria-label').replace(/Tier \d/, `Tier ${selected}`));

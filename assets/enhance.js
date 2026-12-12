@@ -151,7 +151,9 @@
   const formFields = form => [...form.querySelectorAll('input:not([type=hidden]):not([type=submit]),select,textarea')].filter(f => !f.disabled && f.name !== 'website');
   const clearError = field => {
     const error = document.getElementById(`${field.id || field.name}-error`);
-    if (error) error.remove();
+    if (error && error.classList.contains('field-error')) error.remove();
+    const fb = field.closest('.col-12,.col-md-6,.col-md-4,.form-check,.mb-3')?.querySelector('.invalid-feedback');
+    if (fb) fb.style.display = '';
     const original = field.dataset.describedBy ?? field.getAttribute('aria-describedby') ?? '';
     field.dataset.describedBy = original;
     if (original) field.setAttribute('aria-describedby', original); else field.removeAttribute('aria-describedby');
@@ -159,7 +161,7 @@
     field.classList.remove('is-invalid');
   };
   const messageFor = field => {
-    const feedback = field.closest('.col-12,.col-md-6,.col-md-4,.form-check')?.querySelector('.invalid-feedback');
+    const feedback = field.closest('.col-12,.col-md-6,.col-md-4,.form-check,.mb-3')?.querySelector('.invalid-feedback');
     return feedback?.textContent.trim() || field.validationMessage || 'Please correct this field.';
   };
   const validate = form => {
@@ -168,12 +170,21 @@
     form.classList.toggle('was-validated', bad.length > 0);
     bad.forEach(field => {
       const id = `${field.id || field.name}-error`;
+      const holder = field.closest('.col-12,.col-md-6,.col-md-4,.form-check,.mb-3');
+      const existing = holder?.querySelector('.invalid-feedback');
       field.classList.add('is-invalid');
       field.setAttribute('aria-invalid', 'true');
+      if (existing) {
+        if (!existing.id) existing.id = id;
+        existing.setAttribute('role', 'alert');
+        if (field.parentElement?.classList.contains('pw-wrap')) existing.style.display = 'block';
+        field.setAttribute('aria-describedby', [field.dataset.describedBy, existing.id].filter(Boolean).join(' '));
+        return;
+      }
       field.setAttribute('aria-describedby', [field.dataset.describedBy, id].filter(Boolean).join(' '));
       const error = el('div', { class: 'field-error', id, text: messageFor(field) });
       error.setAttribute('role', 'alert');
-      (field.closest('.form-check') || field).insertAdjacentElement('afterend', error);
+      (field.closest('.pw-wrap,.form-check') || field).insertAdjacentElement('afterend', error);
     });
     if (bad[0]) bad[0].focus();
     return !bad.length;
