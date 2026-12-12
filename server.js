@@ -165,6 +165,9 @@ function createServer(options = {}) {
     const idempotencyKey = rawKey || `legacy-${legacyFingerprint}`;
     try {
       persistLead(clean, input.marketing === true, idempotencyKey);
+      const refCookie = (req.headers.cookie || '').split(';').map(p => p.trim().split('=')).find(([k]) => k === 'bbs_ref')?.[1] || '';
+      const refCode = input.ref || (refCookie ? decodeURIComponent(refCookie) : '');
+      if (refCode && api.retention) await api.retention.attributeLead({ code: refCode, name: clean.name, email: clean.email, phone: clean.phone }).catch(() => {});
       operations.activity('customer_request_received', { type: clean.type, name: clean.name, email: clean.email, location: clean.location, interest: clean.interest });
     } catch (error) {
       console.error('Unable to save submission:', error);
@@ -334,8 +337,10 @@ function createServer(options = {}) {
   const stopMonitor = api.tracking.startMonitor();
   const stopAlerts = api.jobAlerts.start();
   const stopHolidays = api.company.start();
+  const stopRetention = api.retention.start();
   const stopZoho = api.zoho.start();
-  server.on('close', () => { clearInterval(retryTimer); stopMonitor(); stopAlerts(); stopHolidays(); stopZoho(); db.close(); });
+  server.on('close', () => { clearInterval(retryTimer); stopMonitor(); stopAlerts(); stopHolidays(); stopRetention(); stopZoho(); db.close(); });
+  server.retention = api.retention;
   if (siteUrl.startsWith('https://')) headers['Strict-Transport-Security'] = 'max-age=31536000; includeSubDomains';
   server.seoSync = api.seoSync;
   server.operations = operations;

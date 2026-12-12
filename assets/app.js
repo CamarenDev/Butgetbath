@@ -1,4 +1,8 @@
 document.querySelectorAll('input[data-min-today]').forEach(i => { i.min = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10); });
+try {
+  const refParam = new URLSearchParams(location.search).get('ref');
+  if (refParam && /^[A-Za-z0-9-]{3,24}$/.test(refParam)) localStorage.setItem('bbs_ref', refParam.toUpperCase());
+} catch { /* storage optional */ }
 
 document.querySelectorAll('form[data-form]').forEach(form => {
   const status = form.querySelector('.form-status');
@@ -15,6 +19,7 @@ document.querySelectorAll('form[data-form]').forEach(form => {
     const data = Object.fromEntries(new FormData(form));
     data.consent = form.elements.consent.checked;
     data.marketing = Boolean(form.elements.marketing && form.elements.marketing.checked);
+    try { const ref = localStorage.getItem('bbs_ref'); if (ref) data.ref = ref; } catch { /* optional */ }
     if (!form.dataset.submissionKey) {
       form.dataset.submissionKey = window.crypto && crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
     }

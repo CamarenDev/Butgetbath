@@ -113,14 +113,14 @@
   const badge = (text, cls = 'secondary') => el('span', { class: `badge text-bg-${cls}`, text });
 
   const SECTIONS = [
-    ['dashboard', 'Dashboard', '\u25A6'], ['customers', 'Customers', '\u2616'], ['employees', 'Employees', '\u2692'], ['live', 'Live now', '\u25C9'], ['onboarding', 'Onboarding', '\u2713'], ['toolphotos', 'Tool photos', '\u2692'], ['location', 'Location', '\u25CE'], ['jobs', 'Jobs', '\u2302'], ['estimator', 'Estimator', '\u2630'], ['company', 'Company', '\u25A4'], ['accounting', 'Accounting', '\u0024'], ['zoho', 'Zoho Books', '\u21C5'], ['seo', 'SEO files', '\u2315'], ['security', 'Security log', '\u26E8'], ['holidays', 'Holiday sales', '\u2744'], ['hr', 'HR', '\u270E'], ['knowledge', 'Knowledge base', '\u2139'], ['bookings', 'Bookings', '\uD83D\uDCC5'], ['contacts', 'Contacts', '\u2709'], ['support', 'Support', '\u260E'], ['forum', 'Forum', '\u2756'],
+    ['dashboard', 'Dashboard', '\u25A6'], ['customers', 'Customers', '\u2616'], ['employees', 'Employees', '\u2692'], ['live', 'Live now', '\u25C9'], ['onboarding', 'Onboarding', '\u2713'], ['toolphotos', 'Tool photos', '\u2692'], ['location', 'Location', '\u25CE'], ['jobs', 'Jobs', '\u2302'], ['estimator', 'Estimator', '\u2630'], ['company', 'Company', '\u25A4'], ['accounting', 'Accounting', '\u0024'], ['zoho', 'Zoho Books', '\u21C5'], ['seo', 'SEO files', '\u2315'], ['security', 'Security log', '\u26E8'], ['holidays', 'Holiday sales', '\u2744'], ['marketing', 'Retention & Referrals', '\u2605'], ['hr', 'HR', '\u270E'], ['knowledge', 'Knowledge base', '\u2139'], ['bookings', 'Bookings', '\uD83D\uDCC5'], ['contacts', 'Contacts', '\u2709'], ['support', 'Support', '\u260E'], ['forum', 'Forum', '\u2756'],
     ['reviews', 'Reviews', '\u2605'], ['projects', 'Projects', '\u25A3'], ['images', 'Images', '\u25A8'], ['visitors', 'Visitors', '\u2197'], ['users', 'Users', '\u263A'], ['settings', 'Settings', '\u2699'], ['errors', 'Error log', '\u26A0']
   ];
   let badges = {};
   const GROUPS = [
     ['Overview', ['dashboard', 'company', 'visitors']],
     ['Work', ['customers', 'jobs', 'estimator', 'employees', 'onboarding', 'live', 'toolphotos', 'location']],
-    ['Money', ['accounting', 'zoho', 'holidays']],
+    ['Money', ['accounting', 'zoho', 'holidays', 'marketing']],
     ['Inbox', ['bookings', 'contacts', 'support', 'hr']],
     ['Website', ['projects', 'images', 'reviews', 'forum', 'knowledge', 'seo']],
     ['Admin', ['users', 'security', 'errors', 'settings']]
@@ -180,7 +180,7 @@
       el('a', { class: 'workflow-shortcut', href: '#hr' }, el('strong', { text: `3. HR & Hiring${badges.hr ? ` (${badges.hr} new)` : ''}` }), el('span', { text: 'Review ranked applicants & send onboarding' })),
       el('a', { class: 'workflow-shortcut', href: '#contacts' }, el('strong', { text: `4. New Leads${c.newContacts ? ` (${c.newContacts})` : ''}` }), el('span', { text: 'Convert inquiries into customers & quotes' })),
       el('a', { class: 'workflow-shortcut', href: '#live' }, el('strong', { text: '5. Live Crew & Clock' }), el('span', { text: 'Check active shifts, GPS check-ins & alerts' })),
-      el('a', { class: 'workflow-shortcut', href: '/employee/' }, el('strong', { text: 'Employee Portal' }), el('span', { text: 'Open field job queue, training & SOP guides' }))));
+      el('a', { class: 'workflow-shortcut', href: '#marketing' }, el('strong', { text: '6. Retention & Referrals' }), el('span', { text: 'Send segmented campaigns & track referral rewards' }))));
     view.replaceChildren(
       quickWorkflows,
       el('div', { class: 'row g-3 mb-4' },
@@ -1245,7 +1245,124 @@
     );
   };
 
-  const routes = { dashboard, customers, employees, live: livePage, onboarding: onboardingPage, bookings: bookingsPage, toolphotos: toolPhotos, location: locationPage, jobs, estimator, accounting, company, zoho, seo, security, errors: errorLog, holidays, hr, knowledge, contacts, support, forum, reviews, projects, images, visitors, users, settings };
+  const marketing = async () => {
+    const [d, custData] = await Promise.all([api('/api/admin/retention'), api('/api/admin/customers')]);
+    const S = d.summary;
+    const autoOn = input('Automated follow-up & win-back emails', {}, 'select');
+    autoOn.ctl.append(el('option', { value: '1', text: 'On: send due follow-ups automatically', selected: d.automations.enabled }), el('option', { value: '0', text: 'Off: manual only', selected: !d.automations.enabled }));
+    const campName = input('Campaign name', { maxlength: '140', placeholder: 'e.g. Spring Walk-In Shower Promo' });
+    const segment = input('Target customer segment', {}, 'select');
+    d.segments.forEach(s => segment.ctl.append(el('option', { value: s.key, text: `${s.label} (${d.audience[s.key] || 0})` })));
+    const subject = input('Email subject', { maxlength: '160', placeholder: 'Refresh your bathroom before summer — save 10%' });
+    const headline = input('Email banner heading', { maxlength: '160', placeholder: 'Leave blank to match subject' });
+    const promoCode = input('Promo code (optional)', { maxlength: '24', placeholder: 'SPRING10' });
+    const promoPct = input('Promo discount (%)', { type: 'number', min: '0', max: '90', value: '0' });
+    const ctaLabel = input('Button label', { maxlength: '60', value: 'Book Free Estimate' });
+    const ctaUrl = input('Button target path', { maxlength: '160', value: '/book/' });
+    const body = input('Email message body', { rows: '5', maxlength: '5000', placeholder: 'Write a friendly note to homeowners. Personal greeting and a $150 referral box can be attached automatically.' }, 'textarea');
+    const incRef = el('input', { type: 'checkbox', class: 'form-check-input', id: 'mk-ref', checked: true });
+    const previewBox = el('pre', { class: 'small bg-light border rounded p-3 mt-3 mb-0 d-none', tabindex: '0' });
+    const gather = mode => ({
+      mode,
+      name: campName.ctl.value,
+      segment: segment.ctl.value,
+      subject: subject.ctl.value,
+      headline: headline.ctl.value || subject.ctl.value,
+      promoCode: promoCode.ctl.value,
+      promoPct: Number(promoPct.ctl.value || 0),
+      ctaLabel: ctaLabel.ctl.value,
+      ctaUrl: ctaUrl.ctl.value,
+      body: body.ctl.value,
+      includeReferral: incRef.checked,
+      sendNow: mode === 'send'
+    });
+
+    const refCust = input('Referrer customer', {}, 'select');
+    refCust.ctl.append(el('option', { value: '', text: 'Choose existing customer...' }), ...(custData.customers || []).map(c => el('option', { value: String(c.id), text: `${c.name}${c.email ? ` (${c.email})` : ''}` })));
+    const refFriendName = input('Referred friend name (optional)', { maxlength: '120' });
+    const refFriendEmail = input('Referred friend email (optional)', { type: 'email', maxlength: '200' });
+    const refReward = input('Reward amount ($)', { type: 'number', min: '0', step: '5', value: '150' });
+
+    view.replaceChildren(
+      el('div', { class: 'row g-3 mb-4' },
+        tile('t1', d.audience.all, `Emailable contacts (${d.audience.optedOut} opted out)`, '#marketing'),
+        tile('t2', S.campaignClicks, `${S.campaignSent} emails sent · click tracking live`, '#marketing'),
+        tile('t3', `${S.convertedReferrals} / ${S.referredLeads}`, `Referred jobs converted (${S.totalClicks} link clicks)`, '#marketing'),
+        tile('t4', money(S.owedCents), `Referral rewards owed (${money(S.paidCents)} paid)`, '#marketing')),
+      panel('Automated Retention & Lifecycle Follow-Ups',
+        el('p', { class: 'small text-muted', text: 'Automatically nurtures completed projects, undecided quotes, cold leads, and 1-year anniversaries with trackable referral links and one-click unsubscribe.' }),
+        el('div', { class: 'row g-2 align-items-end mb-3' },
+          el('div', { class: 'col-md-6' }, autoOn.wrap),
+          el('div', { class: 'col-md-6 mb-3 d-flex flex-wrap gap-2' },
+            btn('Save automation setting', async () => { await send('/api/admin/retention/automations', 'POST', { enabled: autoOn.ctl.value === '1' }); toast('Retention automation saved.'); }, 'btn-primary'),
+            btn('Run due follow-ups now', async () => { const r = await send('/api/admin/retention/automations/run', 'POST', {}); toast(`Sent ${r.sent} automated follow-up email(s).`); marketing(); }, 'btn-outline-dark'))),
+        tableOf(['Lifecycle rule', 'Trigger window', 'Sent'], d.automations.rules.map(r => el('tr', {},
+          el('td', {}, el('strong', { text: r.title })),
+          el('td', { class: 'small text-muted', text: r.desc }),
+          el('td', {}, badge(String(r.sentCount), r.sentCount ? 'success' : 'secondary'))))),
+        d.automations.lastRun ? el('p', { class: 'small text-muted mt-2 mb-0', text: `Last run: ${when(d.automations.lastRun)}` }) : null),
+      panel('Send Segmented Email Campaign (with Open & Click Tracking)',
+        el('div', { class: 'row g-2' },
+          el('div', { class: 'col-md-6' }, campName.wrap),
+          el('div', { class: 'col-md-6' }, segment.wrap),
+          el('div', { class: 'col-md-6' }, subject.wrap),
+          el('div', { class: 'col-md-6' }, headline.wrap),
+          el('div', { class: 'col-sm-4 col-md-3' }, promoCode.wrap),
+          el('div', { class: 'col-sm-4 col-md-3' }, promoPct.wrap),
+          el('div', { class: 'col-sm-4 col-md-3' }, ctaLabel.wrap),
+          el('div', { class: 'col-md-3' }, ctaUrl.wrap)),
+        body.wrap,
+        el('div', { class: 'form-check mb-3' }, incRef, el('label', { class: 'form-check-label', for: 'mk-ref', text: 'Include customer’s personal $150 referral code & share link inside this email' })),
+        el('div', { class: 'd-flex flex-wrap gap-2' },
+          btn('Preview', async () => { const r = await send('/api/admin/retention/campaigns', 'POST', gather('preview')); previewBox.textContent = `Audience: ${r.audienceCount} recipients\nSubject: ${r.subject}\n\n${r.text}`; previewBox.classList.remove('d-none'); }),
+          btn('Send test to me', async () => { const r = await send('/api/admin/retention/campaigns', 'POST', gather('test')); toast(`Test email sent to ${r.to}.`); }, 'btn-outline-primary'),
+          btn('Launch campaign now', async () => {
+            const count = d.audience[segment.ctl.value] || 0;
+            if (!confirm(`Send "${campName.ctl.value || 'this campaign'}" to ${count} customer(s)?`)) return;
+            const r = await send('/api/admin/retention/campaigns', 'POST', gather('send'));
+            toast(`Campaign sent to ${r.sent} of ${r.recipients} recipients.`);
+            marketing();
+          }, 'btn-primary')),
+        previewBox),
+      panel(`Email Campaign History & Analytics (${d.campaigns.length})`,
+        d.campaigns.length ? tableOf(['Campaign', 'Segment', 'Sent / Target', 'Opens', 'Clicks (CTR)', 'Status'], d.campaigns.map(c => el('tr', {},
+          el('td', {}, el('strong', { text: c.name }), el('div', { class: 'small text-muted', text: `${c.subject}${c.promoCode ? ` · ${c.promoCode} (${c.promoPct}%)` : ''}` })),
+          el('td', { class: 'small', text: c.segmentLabel }),
+          el('td', { text: `${c.sent} / ${c.recipients}${c.failed ? ` (${c.failed} err)` : ''}` }),
+          el('td', { text: `${c.opened} (${c.openPct}%)` }),
+          el('td', { text: `${c.clicks} (${c.ctrPct}%)` }),
+          el('td', {}, badge(c.status, c.status === 'done' ? 'success' : 'warning'))))) : empty('No retention campaigns sent yet.')),
+      panel(`Referral Tracking & Rewards (${d.referrals.length})`,
+        el('div', { class: 'row g-2 align-items-end mb-3 pb-3 border-bottom' },
+          el('div', { class: 'col-md-4' }, refCust.wrap),
+          el('div', { class: 'col-md-3' }, refFriendName.wrap),
+          el('div', { class: 'col-md-3' }, refFriendEmail.wrap),
+          el('div', { class: 'col-md-2' }, refReward.wrap),
+          el('div', { class: 'col-12' }, btn('Generate code / link referral', async () => {
+            await send('/api/admin/retention/referrals', 'POST', { customerId: Number(refCust.ctl.value), referredName: refFriendName.ctl.value, referredEmail: refFriendEmail.ctl.value, rewardDollars: Number(refReward.ctl.value || 150) });
+            toast('Referral record saved.');
+            marketing();
+          }, 'btn-outline-primary'))),
+        d.referrals.length ? tableOf(['Referrer', 'Code & Share URL', 'Clicks', 'Leads', 'Converted', 'Earned / Owed', ''], d.referrals.map(r => el('tr', {},
+          el('td', {}, el('strong', { text: r.name }), r.email ? el('div', { class: 'small text-muted', text: r.email }) : null),
+          el('td', {}, el('code', { text: r.code }), el('div', { class: 'small text-muted text-break', text: r.shareUrl })),
+          el('td', { text: String(r.clicks) }),
+          el('td', { text: String(r.leadsCount) }),
+          el('td', { text: String(r.convertedCount) }),
+          el('td', {}, el('div', { text: `${money(r.rewardCents)} earned` }), r.owedCents > 0 ? badge(`${money(r.owedCents)} owed`, 'warning') : badge('Settled', 'success')),
+          el('td', {}, r.owedCents > 0 ? btn('Mark paid out', async () => { await send(`/api/admin/retention/referrals/${r.id}/payout`, 'POST', {}); toast('Reward marked paid.'); marketing(); }, 'btn-success') : null)))) : empty('No referrals recorded yet. Referrals generate automatically when customers share their dashboard link or complete projects.'),
+        d.attributions.length ? el('div', { class: 'mt-4' },
+          el('h3', { class: 'h6', text: 'Recent Referral Conversions & Leads' }),
+          tableOf(['Date', 'Referrer Code', 'Friend / Lead', 'Status', 'Reward'], d.attributions.slice(0, 25).map(a => el('tr', {},
+            el('td', { class: 'small', text: when(a.created_at) }),
+            el('td', {}, el('strong', { text: a.code }), el('div', { class: 'small text-muted', text: a.referrer_name })),
+            el('td', {}, el('div', { text: a.referred_name || 'Pending name' }), a.referred_email ? el('div', { class: 'small text-muted', text: a.referred_email }) : null),
+            el('td', {}, badge(a.status, a.status === 'converted' || a.status === 'rewarded' ? 'success' : 'info')),
+            el('td', { text: money(a.reward_cents) }))))) : null)
+    );
+  };
+
+  const routes = { dashboard, customers, employees, live: livePage, onboarding: onboardingPage, bookings: bookingsPage, toolphotos: toolPhotos, location: locationPage, jobs, estimator, accounting, company, marketing, zoho, seo, security, errors: errorLog, holidays, hr, knowledge, contacts, support, forum, reviews, projects, images, visitors, users, settings };
   const routeError = (error, id) => {
     if (error?.kind === 'stale') return;
     const forbidden = error?.status === 403;

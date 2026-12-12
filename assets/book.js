@@ -146,7 +146,13 @@
     if (state.draft.website) return;
     state.busy = true; clearError(); draw();
     try {
-      const data = await api('/api/book', { kind: state.kind, startsAt: state.slot, name: state.draft.name, email: state.draft.email, phone: state.draft.phone, address: state.draft.address || '', interest: state.draft.interest || '', notes: state.draft.notes || '', consent: state.draft.consent === true, marketing: state.draft.marketing === true, lang: localStorage.getItem('bbs-lang') === 'es' ? 'es' : 'en' });
+      let refCode = '';
+      try {
+        const qp = new URLSearchParams(location.search).get('ref');
+        if (qp) localStorage.setItem('bbs_ref', qp.toUpperCase());
+        refCode = localStorage.getItem('bbs_ref') || '';
+      } catch { /* optional */ }
+      const data = await api('/api/book', { kind: state.kind, startsAt: state.slot, name: state.draft.name, email: state.draft.email, phone: state.draft.phone, address: state.draft.address || '', interest: state.draft.interest || '', notes: state.draft.notes || '', ref: refCode, consent: state.draft.consent === true, marketing: state.draft.marketing === true, lang: localStorage.getItem('bbs-lang') === 'es' ? 'es' : 'en' });
       state.done = data.booking;
     } catch (error) {
       fail(error, () => submit(form), 'Try booking this time again');

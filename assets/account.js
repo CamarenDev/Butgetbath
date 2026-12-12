@@ -208,6 +208,46 @@
         ...files.map(f => el('div', { class: 'py-1' }, el('a', { href: `/api/account/documents/${f.id}`, target: '_blank', rel: 'noopener noreferrer', text: f.title || f.name }), el('span', { class: 'text-muted small', text: ` \u00b7 ${f.category} \u00b7 ${new Date(f.createdAt).toLocaleDateString()}` }))),
         ...entries.map(e => el('div', { class: 'border-top py-2' }, el('div', { class: 'text-muted small', text: `${e.kind} \u00b7 ${new Date(e.createdAt).toLocaleDateString()}` }), e.subject ? el('strong', { text: e.subject }) : '', el('div', { class: 'pre-wrap', text: e.body }))));
     }).catch(() => {});
+
+    const refBox = el('div', { class: 'dash-panel ref-card mt-4' }, el('p', { class: 'text-muted small mb-0', text: 'Loading your referral code…' }));
+    api('/api/account/referral').then(r => {
+      const friendName = el('input', { class: 'form-control', placeholder: 'Friend or neighbor name', maxlength: '120', 'aria-label': 'Friend name' });
+      const friendEmail = el('input', { class: 'form-control', type: 'email', placeholder: 'Friend email address', maxlength: '200', 'aria-label': 'Friend email' });
+      const inviteBtn = el('button', { class: 'btn btn-brass', type: 'button', text: 'Send $150 invite' });
+      const copyBtn = el('button', { class: 'btn btn-outline-primary btn-sm', type: 'button', text: 'Copy share link' });
+      const inviteNote = el('div', { class: 'small mt-2', role: 'status', 'aria-live': 'polite' });
+      copyBtn.addEventListener('click', async () => {
+        try { await navigator.clipboard.writeText(r.shareUrl); copyBtn.textContent = 'Copied!'; setTimeout(() => { copyBtn.textContent = 'Copy share link'; }, 2000); } catch { inviteNote.textContent = r.shareUrl; }
+      });
+      inviteBtn.addEventListener('click', async () => {
+        inviteBtn.disabled = true;
+        inviteNote.className = 'small mt-2 text-muted';
+        inviteNote.textContent = 'Sending referral invite…';
+        try {
+          await postJson('/api/account/referral/invite', { friendName: friendName.value, friendEmail: friendEmail.value });
+          friendName.value = ''; friendEmail.value = '';
+          inviteNote.className = 'small mt-2 text-success fw-semibold';
+          inviteNote.textContent = 'Referral invite sent with your $150 project credit!';
+        } catch (err) {
+          inviteNote.className = 'small mt-2 text-danger';
+          inviteNote.textContent = err.message;
+        } finally { inviteBtn.disabled = false; }
+      });
+      refBox.replaceChildren(
+        el('div', { class: 'dash-panel-head' }, el('h2', { class: 'h5 mb-0', text: 'Refer a neighbor & earn $150' }), el('span', { class: 'ref-code-pill', text: `Code: ${r.code}` })),
+        el('p', { class: 'small text-muted mb-2', text: 'Give friends $150 toward any bathroom remodel, walk-in shower, or repair — and earn a $150 reward when their project books!' }),
+        el('div', { class: 'd-flex flex-wrap align-items-center gap-2 mb-3' }, el('code', { class: 'bg-light border rounded px-2 py-1 small text-break', text: r.shareUrl }), copyBtn),
+        el('div', { class: 'row g-2 mb-3' },
+          el('div', { class: 'col-4' }, el('div', { class: 'border rounded p-2 text-center bg-light' }, el('div', { class: 'fw-bold', text: String(r.clicks) }), el('div', { class: 'small text-muted', text: 'Link clicks' }))),
+          el('div', { class: 'col-4' }, el('div', { class: 'border rounded p-2 text-center bg-light' }, el('div', { class: 'fw-bold', text: String(r.leadsCount) }), el('div', { class: 'small text-muted', text: 'Friends referred' }))),
+          el('div', { class: 'col-4' }, el('div', { class: 'border rounded p-2 text-center bg-light' }, el('div', { class: 'fw-bold text-success', text: usd(r.rewardCents) }), el('div', { class: 'small text-muted', text: 'Earned rewards' })))),
+        el('div', { class: 'row g-2 align-items-center' },
+          el('div', { class: 'col-sm-4' }, friendName),
+          el('div', { class: 'col-sm-5' }, friendEmail),
+          el('div', { class: 'col-sm-3 d-grid' }, inviteBtn)),
+        inviteNote
+      );
+    }).catch(() => { refBox.replaceChildren(); });
     box.className = '';
     box.replaceChildren(
       user.verified ? '' : el('div', { class: 'alert alert-warning d-flex flex-wrap justify-content-between align-items-center gap-2' }, el('span', { text: 'Please confirm your email to send project requests. Check your inbox for our message.' }), el('button', { class: 'btn btn-sm btn-dark', type: 'button', 'data-resend': '', text: 'Resend email' })),
@@ -227,7 +267,7 @@
         el('a', { class: 'btn btn-sm btn-brass', href: '/book/', text: 'Book a call or visit' })),
       upcoming.length > 1 ? el('div', { class: 'mb-4' }, el('h2', { class: 'h5', text: 'More upcoming appointments' }), ...upcoming.slice(1).map(a => el('div', {}, el('a', { class: 'small', href: `/account/request/?id=${a.requestId}`, text: a.requestTitle }), appointmentCard(a, { staff: user.admin })))) : '',
       el('div', { class: 'd-flex flex-wrap justify-content-between align-items-center gap-2 mb-3' }, el('h2', { class: 'h4 mb-0', text: 'Your project requests' }), el('div', { class: 'd-flex flex-wrap gap-2' }, search, filters)),
-      estBox, list, docsBox,
+      estBox, list, refBox, docsBox,
       el('div', { class: 'mt-4', 'data-lang-switch': '' }),
       el('div', { class: 'form-check form-switch mt-4' }, el('input', { class: 'form-check-input', type: 'checkbox', role: 'switch', id: 'notify-pref', ...(user.notifyEmail ? { checked: '' } : {}) }), el('label', { class: 'form-check-label', for: 'notify-pref', text: 'Email me when our team replies or updates a request' })));
     const pref = box.querySelector('#notify-pref');
