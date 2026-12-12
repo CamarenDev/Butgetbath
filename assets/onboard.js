@@ -142,8 +142,16 @@
         : el('button', { type: 'button', class: 'btn btn-sm btn-brass', text: m.attempts ? 'Try again' : 'Start', onclick: () => lesson(m.key) })));
     const list = () => {
       const done = t.modules.filter(m => m.passed).length;
+      const tour = el('div', { class: 'alert alert-light border mb-3 small' },
+        el('strong', { class: 'd-block mb-1', text: 'How our app & job system work' }),
+        el('ul', { class: 'mb-0 ps-3' },
+          el('li', {}, el('strong', { text: '1. Matched Job Queue & Fair Rotation: ' }), 'New jobs matching your trades enter Open Jobs first. The first person to tap Pick up & Claim gets the job; unclaimed jobs auto-assign in fair order from whoever went longest since their last job.'),
+          el('li', {}, el('strong', { text: '2. GPS Clock & Lunch: ' }), 'Clock in on the Clock tab once inside the job site radius, keep location on, and use Start/End Lunch for unpaid breaks.'),
+          el('li', {}, el('strong', { text: '3. Tools, Brief & Photos: ' }), 'Pack from the Tools checklist, follow the step-by-step Job Plan, and file daily check-ins + before/during/after photos.'),
+          el('li', {}, el('strong', { text: '4. Always-On Help: ' }), 'After sign-off, use the App & Training Guide and Knowledge Base tabs anytime on site.')));
       box.replaceChildren(el('h3', { class: 'h5', text: 'Step 5: Training' }),
         el('p', { class: 'text-muted', text: `Your training runs ${t.days} day${t.days === 1 ? '' : 's'}. Read each lesson, then pass its quiz with ${t.passMark}% or better. A new day of lessons unlocks about every 18 hours. Finish with the final exam; the office reviews your results and unlocks the app.` }),
+        tour,
         el('div', { class: 'd-flex gap-1 mb-1', role: 'img', 'aria-label': `${done} of ${t.modules.length} modules passed` }, t.modules.map(m => el('div', { class: `flex-fill rounded p-1 ${m.passed ? 'bg-success' : 'bg-secondary-subtle'}` }))),
         el('p', { class: 'small text-muted mb-3', text: `${done} of ${t.modules.length} modules passed` }),
         ...t.modules.map(m => row(m, false)), row(t.final, true));

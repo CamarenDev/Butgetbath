@@ -67,13 +67,17 @@
 
   let me = null;
   let tab = location.hash.slice(1) || 'clock';
-  const TABS = [['clock', 'Clock'], ['jobs', 'Jobs'], ['hours', 'Hours'], ['pay', 'Pay'], ['contracts', 'Contracts'], ['requests', 'Requests'], ['kb', 'Knowledge base'], ['tools', 'Tool library'], ['documents', 'Documents'], ['experience', 'My experience']];
+  const TABS = [['clock', 'Clock'], ['jobs', 'Jobs'], ['hours', 'Hours'], ['pay', 'Pay'], ['contracts', 'Contracts'], ['requests', 'Requests'], ['guide', 'App & training'], ['kb', 'Knowledge base'], ['tools', 'Tool library'], ['documents', 'Documents'], ['experience', 'My experience']];
 
   // ---------- Sections
   async function jobs(box) {
     const { active, open, history } = await api('/api/employee/jobs');
-    const jobCard = (j, mine) => card(null, el('div', { class: 'd-flex flex-wrap justify-content-between gap-2' }, el('strong', { text: `#${j.id} ${j.title}` }), badge(j.status)),
-      el('div', { class: 'text-muted small mb-2', text: [j.area, j.scheduledAt && `Scheduled: ${j.scheduledAt}`, j.dueAt && `Finish by: ${stamp(j.dueAt)}`].filter(Boolean).join(' \u00b7 ') }),
+    const jobCard = (j, mine) => card(null, el('div', { class: 'd-flex flex-wrap justify-content-between align-items-center gap-2' }, el('strong', { text: `#${j.id} ${j.title}` }),
+      el('div', { class: 'd-flex flex-wrap gap-1 align-items-center' },
+        !mine && j.matched ? el('span', { class: 'badge text-bg-success', text: 'Matches your trades' }) : null,
+        j.assignedVia === 'auto_round_robin' && mine ? el('span', { class: 'badge text-bg-info', text: 'Fair rotation' }) : null,
+        badge(j.status))),
+      el('div', { class: 'text-muted small mb-2', text: [j.area, j.scheduledAt && `Scheduled: ${j.scheduledAt}`, j.dueAt && `Finish by: ${stamp(j.dueAt)}`, j.requiredTrades?.length && `Trades: ${j.requiredTrades.join(', ')}`, !mine && j.queueDeadlineAt && `Auto-assigns: ${stamp(j.queueDeadlineAt)}`].filter(Boolean).join(' \u00b7 ') }),
       j.description ? el('p', { class: 'pre-wrap', text: j.description }) : null,
       mine ? el('div', {}, j.address ? el('p', { class: 'mb-1' }, el('strong', { text: 'Address: ' }), j.address) : null, j.customerName ? el('p', { class: 'mb-2' }, el('strong', { text: 'Customer: ' }), `${j.customerName}${j.customerPhone ? ` (${j.customerPhone})` : ''}`) : null) : null,
       mine ? briefPanel(j) : null,
@@ -81,7 +85,9 @@
       mine ? fieldPanel(j) : null,
       mine && ['open', 'in_progress'].includes(j.status) ? jobActions(j) : null,
       mine && j.updates.length ? el('div', { class: 'mt-2 border-top pt-2' }, j.updates.map(u => el('div', { class: 'small mb-1' }, el('strong', { text: `${u.author}: ` }), u.body, el('span', { class: 'text-muted', text: ` \u00b7 ${stamp(u.createdAt)}` })))) : null,
-      !mine ? (j.interested ? el('span', { class: 'text-muted small', text: 'You asked to be assigned. We will be in touch.' }) : button('I am interested', async () => { await send(`/api/employee/jobs/${j.id}/interest`, {}); notice('success', 'Thanks! We will review your interest.'); await render(); }, 'btn-brass')) : null);
+      !mine ? el('div', { class: 'd-flex flex-wrap gap-2 align-items-center' },
+        j.canClaim ? button('Pick up & claim job', async () => { await send(`/api/employee/jobs/${j.id}/claim`, {}); notice('success', `Job #${j.id} claimed! Check My Jobs above for the address, brief and tools.`); await render(); }, 'btn-success') : null,
+        j.interested ? el('span', { class: 'text-muted small', text: 'You asked to be assigned.' }) : button('Ask office / interested', async () => { await send(`/api/employee/jobs/${j.id}/interest`, {}); notice('success', 'Thanks! We sent your interest to the office.'); await render(); }, 'btn-outline-dark')) : null);
     const briefPanel = j => {
       const body = el('div', { class: 'mt-2 small' });
       let loaded = false;
@@ -229,8 +235,9 @@
         next.customerPhone ? el('a', { class: 'btn btn-outline-dark', href: `tel:${next.customerPhone.replace(/[^+0-9]/g, '')}`, text: 'Call customer' }) : null,
         el('button', { class: 'btn btn-dark', type: 'button', onclick: () => { document.getElementById(`job-${next.id}`)?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); }, text: next.status === 'open' ? 'Open job details' : 'View active job' }))) : null;
     const activeCards = active.map(j => { const node = jobCard(j, true); node.id = `job-${j.id}`; return node; });
+    const queueInfo = el('p', { class: 'small text-muted mb-2', text: 'New jobs enter the queue for matching crew first. The first matching installer to tap Pick up & claim gets it; if unclaimed before the deadline, it assigns automatically in fair rotation order.' });
     appendKids(box, nextAction, el('h2', { class: 'h4', text: 'My jobs' }), active.length ? activeCards : empty('No jobs assigned to you right now.'),
-      el('h2', { class: 'h4 mt-4', text: 'Open jobs' }), open.length ? open.map(j => jobCard(j, false)) : empty('No open jobs at the moment.'),
+      el('h2', { class: 'h4 mt-4', text: 'Open job queue' }), queueInfo, open.length ? open.map(j => jobCard(j, false)) : empty('No open jobs in queue at the moment.'),
       el('h2', { class: 'h4 mt-4', text: 'Job history' }), history.length ? history.map(j => jobCard(j, true)) : empty('Completed jobs will appear here.'));
   }
 
@@ -575,7 +582,42 @@
     appendKids(box, search.wrap, list);
   }
 
-  const SECTIONS = { clock, jobs, hours, pay, contracts, requests, kb, tools, documents, experience: box => window.bbsOnboarding.experienceTab(box) };
+  async function guide(box) {
+    const d = await api('/api/employee/guide');
+    const search = field('Search app & training handbook', { type: 'search', placeholder: 'e.g. queue, waterproofing, lunch, rot, grout...' });
+    const wrap = el('div');
+    const draw = () => {
+      const q = search.ctl.value.trim().toLowerCase();
+      const sops = (d.sops || []).filter(s => !q || `${s.title} ${s.category} ${s.summary} ${s.body}`.toLowerCase().includes(q));
+      const mods = d.modules.filter(m => !q || m.title.toLowerCase().includes(q) || m.lessons.some(l => `${l.h} ${l.p}`.toLowerCase().includes(q)));
+      wrap.replaceChildren(
+        sops.length ? el('h3', { class: 'h5 mt-3 mb-2', text: 'Field SOPs & System Playbooks' }) : null,
+        ...sops.map(s => el('details', { class: 'card card-body mb-2', ...(q ? { open: true } : {}) },
+          el('summary', { class: 'fw-bold', text: `${s.title} · ${s.category}` }),
+          s.summary ? el('p', { class: 'small text-muted mt-2 mb-2', text: s.summary }) : null,
+          richText(s.body))),
+        mods.length ? el('h3', { class: 'h5 mt-3 mb-2', text: 'Interactive App & Job Training Modules' }) : null,
+        ...mods.map(m => el('details', { class: 'card card-body mb-2', ...(q ? { open: true } : {}) },
+          el('summary', { class: 'fw-bold', text: `${m.title} (${m.minutes} min · Day ${m.day})` }),
+          el('div', { class: 'mt-2' }, m.lessons.map(l => el('div', { class: 'mb-3' }, el('h4', { class: 'h6 mb-1', text: l.h }), el('p', { class: 'small pre-wrap mb-0', text: l.p }))))),
+        (!sops.length && !mods.length) ? empty('No guide sections match your search.') : null);
+    };
+    search.ctl.addEventListener('input', draw);
+    draw();
+    appendKids(box,
+      card('How the system works end-to-end',
+        el('ol', { class: 'small mb-2 ps-3' },
+          el('li', {}, el('strong', { text: 'Estimate & Approval: ' }), 'Office prepares Good/Better/Best options; homeowner signs online & pays 30% deposit.'),
+          el('li', {}, el('strong', { text: 'Matched Job Queue: ' }), 'Job enters Open Jobs matching your trades. First to Claim gets it; unclaimed jobs auto-assign fairly from whoever has waited longest.'),
+          el('li', {}, el('strong', { text: 'Field Execution: ' }), 'Pack Tools checklist, Clock in on GPS inside geofence, post Daily Check-Ins + photos, and get written change orders for hidden damage.'),
+          el('li', {}, el('strong', { text: 'Walkthrough & Pay: ' }), 'Clean site, complete punch items, log completion photos, and GPS shift hours move directly to approved pay.')),
+        el('div', { class: 'd-flex flex-wrap gap-2' },
+          el('a', { href: '#jobs', class: 'btn btn-sm btn-brass', text: 'Go to Job Queue', onclick: e => { e.preventDefault(); tab = 'jobs'; history.replaceState(null, '', '#jobs'); render().catch(() => {}); } }),
+          el('a', { href: '#kb', class: 'btn btn-sm btn-outline-dark', text: 'Open Knowledge Base', onclick: e => { e.preventDefault(); tab = 'kb'; history.replaceState(null, '', '#kb'); render().catch(() => {}); } }))),
+      search.wrap, wrap);
+  }
+
+  const SECTIONS = { clock, jobs, hours, pay, contracts, requests, guide, kb, tools, documents, experience: box => window.bbsOnboarding.experienceTab(box) };
 
   async function render() {
     const summary = await api('/api/employee/me');
