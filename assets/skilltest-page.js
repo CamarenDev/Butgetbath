@@ -67,7 +67,7 @@
 
   function finish(r) {
     root.replaceChildren(el('div', { class: 'alert alert-success', text: T.thanks }),
-      r.remaining.length ? el('button', { type: 'button', class: 'btn btn-outline-dark me-2', text: T.next, onclick: () => menu().catch(e => notice(e.message)) }) : null,
+      r.remaining.length ? el('button', { type: 'button', class: 'btn btn-outline-dark me-2', text: T.next, onclick: () => menu().catch(e => notice(e.message)) }) : '',
       el('a', { class: 'btn btn-brass', href: '/', text: T.home }));
   }
 

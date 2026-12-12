@@ -22,8 +22,14 @@
   };
   const el = (tag, props = {}, ...kids) => {
     const node = document.createElement(tag);
-    for (const [k, v] of Object.entries(props)) { if (k === 'class') node.className = v; else if (k === 'text') node.textContent = v; else node.setAttribute(k, v); }
-    node.append(...kids);
+    for (const [k, v] of Object.entries(props)) {
+      if (v === false || v == null) continue;
+      if (k === 'class') node.className = v;
+      else if (k === 'text') node.textContent = v;
+      else if (k.startsWith('on') && typeof v === 'function') node.addEventListener(k.slice(2), v);
+      else node.setAttribute(k, v === true ? '' : v);
+    }
+    node.append(...kids.flat(Infinity).filter(k => k != null && k !== false));
     return node;
   };
   const show = (box, kind, message) => { box.className = `form-status mt-3 alert alert-${kind}`; box.textContent = message; };

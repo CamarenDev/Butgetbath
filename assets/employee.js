@@ -642,21 +642,35 @@
 
   async function tools(box) {
     const { tools: rows = [] } = await api('/api/tools/library');
-    const search = field('Filter tools', { type: 'search', placeholder: 'Search tool name or group' });
+    const groups = [...new Set(rows.map(t => t.group).filter(Boolean))];
+    const search = field('Filter tools', { type: 'search', placeholder: 'Search tool name, group or note' });
+    const grpSel = field('Category group', {}, 'select');
+    grpSel.ctl.append(el('option', { value: '', text: 'All groups' }), ...groups.map(g => el('option', { value: g, text: g })));
+    const count = el('p', { class: 'small text-muted mb-2' });
     const list = el('div', { class: 'row g-3' });
     const draw = () => {
-      const term = search.ctl.value.trim().toLowerCase();
-      const shown = rows.filter(t => !term || `${t.name} ${t.group || ''} ${t.note || ''}`.toLowerCase().includes(term));
-      setKids(list, shown.length ? shown.map(t => el('div', { class: 'col-6 col-md-4 col-lg-3' },
-        el('div', { class: 'card h-100 p-2' },
-          t.url ? el('img', { src: t.url, alt: t.name, class: 'tool-thumb-card mb-2', loading: 'lazy' }) : null,
-          el('strong', { class: 'small', text: t.name }),
-          t.group ? el('span', { class: 'text-muted small', text: t.group }) : null,
-          t.note ? el('span', { class: 'text-muted small', text: t.note }) : null))) : empty('No matching tools found.'));
+      const term = search.ctl.value.trim().toLowerCase(), grp = grpSel.ctl.value;
+      const shown = rows.filter(t => (!grp || t.group === grp) && (!term || `${t.name} ${t.group || ''} ${t.note || ''}`.toLowerCase().includes(term)));
+      count.textContent = `Showing ${shown.length} of ${rows.length} tools & supplies. Click any photo to open full size.`;
+      setKids(list, shown.length ? shown.map(t => {
+        const src = t.photo ? `/api/tools/photo/${t.key}?v=${t.v}` : null;
+        return el('div', { class: 'col-6 col-md-4 col-lg-3' },
+          el('div', { class: 'card h-100 p-2' },
+            src ? el('a', { href: src, target: '_blank', rel: 'noopener' }, el('img', { src, alt: t.name, class: 'tool-thumb-card mb-2', loading: 'lazy' })) : null,
+            el('div', { class: 'd-flex justify-content-between align-items-start gap-1' },
+              el('strong', { class: 'small', text: t.name }),
+              t.src ? el('span', { class: `badge text-bg-${t.src === 'rent' ? 'warning' : t.src === 'ppe' ? 'danger' : 'light'} border`, text: t.src === 'rent' ? 'Rental' : t.src === 'ppe' ? 'PPE' : t.src === 'supply' ? 'Supply' : 'Crew' }) : null),
+            t.group ? el('span', { class: 'text-muted small', text: t.group }) : null,
+            t.note ? el('span', { class: 'text-muted small mt-1', text: t.note }) : null));
+      }) : empty('No matching tools found.'));
     };
-    search.ctl.addEventListener('input', draw);
+    let timer;
+    search.ctl.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(draw, 150); });
+    grpSel.ctl.addEventListener('change', draw);
     draw();
-    appendKids(box, search.wrap, list);
+    appendKids(box,
+      card(null, count, el('div', { class: 'row g-2' }, el('div', { class: 'col-md-8' }, search.wrap), el('div', { class: 'col-md-4' }, grpSel.wrap))),
+      list);
   }
 
   async function guide(box) {

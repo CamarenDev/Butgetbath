@@ -963,33 +963,59 @@
 
   // ---------- Tool photo library
   const toolPhotos = async () => {
-    const box = el('div'), search = input('Search tools', { placeholder: 'e.g. wet tile saw, respirator' });
-    view.replaceChildren(box);
     let tools = (await api('/api/tools/library')).tools;
-    const draw = () => {
-      const term = search.ctl.value.trim().toLowerCase(), shown = tools.filter(t => !term || `${t.name} ${t.group}`.toLowerCase().includes(term));
-      const have = tools.filter(t => !t.generated).length;
-      const card = t => {
-        const file = el('input', { type: 'file', class: 'form-control form-control-sm', accept: 'image/jpeg,image/png,image/webp', 'aria-label': `Photo for ${t.name}` });
-        const credit = el('input', { class: 'form-control form-control-sm', maxlength: 200, placeholder: 'Photo credit (who or where from)', value: t.credit, 'aria-label': 'Photo credit' });
-        const source = el('input', { class: 'form-control form-control-sm', maxlength: 400, placeholder: 'Source web address (optional)', value: t.sourceUrl, 'aria-label': 'Source web address' });
-        const q = encodeURIComponent(t.name);
-        return el('div', { class: 'panel mb-3' }, el('div', { class: 'd-flex gap-3 flex-wrap' },
-          t.photo ? el('a', { href: `/api/tools/photo/${t.key}?v=${t.v}`, target: '_blank', rel: 'noopener' }, el('img', { class: 'tool-photo', src: `/api/tools/photo/${t.key}?v=${t.v}`, alt: t.name, loading: 'lazy', width: 96, height: 96 })) : el('div', { class: 'tool-photo-empty', text: 'No photo yet' }),
-          el('div', { class: 'flex-grow-1' }, el('div', { class: 'fw-bold', text: t.name }), el('div', { class: 'small text-muted', text: `${t.group} \u00b7 ${t.src === 'rent' ? 'rental' : t.src === 'ppe' ? 'safety gear' : t.src === 'supply' ? 'supply' : 'company tool'}` }),
-            el('div', { class: 'small mt-1' }, 'Find a photo: ', el('a', { href: `https://www.homedepot.com/s/${q}`, target: '_blank', rel: 'noopener noreferrer', text: 'Home Depot' }), ' \u00b7 ', el('a', { href: `https://www.google.com/search?tbm=isch&q=${q}`, target: '_blank', rel: 'noopener noreferrer', text: 'Google Images' }), ' \u00b7 ', el('a', { href: `https://commons.wikimedia.org/w/index.php?search=${q}&ns6=1`, target: '_blank', rel: 'noopener noreferrer', text: 'Wikimedia (free to use)' })),
-            el('div', { class: 'row g-2 mt-1' }, el('div', { class: 'col-md-4' }, file), el('div', { class: 'col-md-4' }, credit), el('div', { class: 'col-md-4' }, source)),
-            el('div', { class: 'mt-2 d-flex gap-2' }, btn(t.generated ? 'Upload real photo' : 'Replace photo', async () => {
+    const groups = [...new Set(tools.map(t => t.group).filter(Boolean))];
+    const search = input('Search tools', { type: 'search', placeholder: 'e.g. wet tile saw, respirator' });
+    const grpSel = select('Category group', [['', 'All groups'], ...groups.map(g => [g, g])], '');
+    const stateSel = select('Photo status', [['', 'All tools'], ['needs', 'Needs uploaded photo'], ['uploaded', 'Real photo uploaded']], '');
+    const summary = el('p', { class: 'text-muted small mb-2' });
+    const grid = el('div', { class: 'row g-3' });
+    const card = t => {
+      const file = el('input', { type: 'file', class: 'form-control form-control-sm', accept: 'image/jpeg,image/png,image/webp', 'aria-label': `Photo for ${t.name}` });
+      const credit = el('input', { class: 'form-control form-control-sm', maxlength: 200, placeholder: 'Photo credit (who or where from)', value: t.credit || '', 'aria-label': 'Photo credit' });
+      const source = el('input', { class: 'form-control form-control-sm', maxlength: 400, placeholder: 'Source web address (optional)', value: t.sourceUrl || '', 'aria-label': 'Source web address' });
+      const q = encodeURIComponent(t.name);
+      const photoUrl = `/api/tools/photo/${t.key}?v=${t.v}`;
+      return el('div', { class: 'col-xl-6' }, el('div', { class: 'panel h-100 mb-0' }, el('div', { class: 'd-flex gap-3 align-items-start' },
+        t.photo ? el('a', { href: photoUrl, target: '_blank', rel: 'noopener' }, el('img', { class: 'tool-photo', src: photoUrl, alt: t.name, loading: 'lazy', width: 96, height: 96 })) : el('div', { class: 'tool-photo-empty', text: 'No photo yet' }),
+        el('div', { class: 'flex-grow-1 min-w-0' },
+          el('div', { class: 'd-flex flex-wrap justify-content-between align-items-center gap-1' },
+            el('div', { class: 'fw-bold text-break', text: t.name }),
+            badge(t.generated ? 'Illustration' : 'Uploaded photo', t.generated ? 'secondary' : 'success')),
+          el('div', { class: 'small text-muted', text: `${t.group} \u00b7 ${t.src === 'rent' ? 'rental' : t.src === 'ppe' ? 'safety gear' : t.src === 'supply' ? 'supply' : 'company tool'}` }),
+          el('div', { class: 'small mt-1' }, 'Find: ', el('a', { href: `https://www.homedepot.com/s/${q}`, target: '_blank', rel: 'noopener noreferrer', text: 'Home Depot' }), ' \u00b7 ', el('a', { href: `https://www.google.com/search?tbm=isch&q=${q}`, target: '_blank', rel: 'noopener noreferrer', text: 'Google' }), ' \u00b7 ', el('a', { href: `https://commons.wikimedia.org/w/index.php?search=${q}&ns6=1`, target: '_blank', rel: 'noopener noreferrer', text: 'Wikimedia' })),
+          el('div', { class: 'row g-2 mt-1' }, el('div', { class: 'col-12' }, file), el('div', { class: 'col-sm-6' }, credit), el('div', { class: 'col-sm-6' }, source)),
+          el('div', { class: 'mt-2 d-flex flex-wrap gap-2' },
+            btn(t.generated ? 'Upload real photo' : 'Replace photo', async () => {
               const f = file.files[0]; if (!f) return toast('Choose a photo first.', 'danger');
               tools = (await api(`/api/admin/tools/photo/${t.key}`, { method: 'POST', headers: { 'Content-Type': 'application/octet-stream', 'X-Credit': encodeURIComponent(credit.value), 'X-Source-Url': encodeURIComponent(source.value.trim()) }, body: f })).tools;
               toast('Photo saved'); draw();
-            }, 'btn-primary'), !t.generated ? btn('Remove', async () => { if (!confirm('Remove this photo?')) return; tools = (await send(`/api/admin/tools/photo/${t.key}/delete`, 'POST')).tools; draw(); }, 'btn-outline-danger') : null))));
-      };
-      box.replaceChildren(el('p', { class: 'text-muted' }, `${have} of ${tools.length} tools have a reference photo. Crew see these next to each item on their tools checklist so they know exactly what to pack. Use photos you took yourself or that you have the right to use, and record the credit.`),
-        el('div', { class: 'mb-3' }, search.wrap), shown.length ? shown.map(card) : empty('Nothing matches.'));
+            }, 'btn-primary'),
+            !t.generated ? btn('Remove', async () => { if (!confirm('Remove this photo?')) return; tools = (await send(`/api/admin/tools/photo/${t.key}/delete`, 'POST')).tools; toast('Custom photo removed — illustration restored'); draw(); }, 'btn-outline-danger') : null)))));
     };
-    search.ctl.addEventListener('input', draw);
+    const draw = () => {
+      const term = search.ctl.value.trim().toLowerCase(), grpVal = grpSel.ctl.value, stVal = stateSel.ctl.value;
+      const shown = tools.filter(t =>
+        (!grpVal || t.group === grpVal) &&
+        (!stVal || (stVal === 'uploaded' ? !t.generated : t.generated)) &&
+        (!term || `${t.name} ${t.group} ${t.note || ''}`.toLowerCase().includes(term)));
+      const have = tools.filter(t => !t.generated).length;
+      summary.textContent = `Showing ${shown.length} of ${tools.length} tools (${have} real photo${have === 1 ? '' : 's'} uploaded; built-in illustrations show for the rest). Crew see these next to their checklist.`;
+      grid.replaceChildren(...(shown.length ? shown.map(card) : [el('div', { class: 'col-12' }, empty('No tools match those filters.'))]));
+    };
+    let searchTimer;
+    search.ctl.addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(draw, 150); });
+    grpSel.ctl.addEventListener('change', draw);
+    stateSel.ctl.addEventListener('change', draw);
     draw();
+    view.replaceChildren(
+      panel('Tool & supply reference photos',
+        summary,
+        el('div', { class: 'row g-2' },
+          el('div', { class: 'col-md-6' }, search.wrap),
+          el('div', { class: 'col-sm-6 col-md-3' }, grpSel.wrap),
+          el('div', { class: 'col-sm-6 col-md-3' }, stateSel.wrap))),
+      grid);
     renderNav('toolphotos');
   };
 
