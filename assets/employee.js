@@ -590,7 +590,7 @@
       const q = search.ctl.value.trim().toLowerCase();
       const sops = (d.sops || []).filter(s => !q || `${s.title} ${s.category} ${s.summary} ${s.body}`.toLowerCase().includes(q));
       const mods = d.modules.filter(m => !q || m.title.toLowerCase().includes(q) || m.lessons.some(l => `${l.h} ${l.p}`.toLowerCase().includes(q)));
-      wrap.replaceChildren(
+      setKids(wrap,
         sops.length ? el('h3', { class: 'h5 mt-3 mb-2', text: 'Field SOPs & System Playbooks' }) : null,
         ...sops.map(s => el('details', { class: 'card card-body mb-2', ...(q ? { open: true } : {}) },
           el('summary', { class: 'fw-bold', text: `${s.title} · ${s.category}` }),
@@ -599,7 +599,7 @@
         mods.length ? el('h3', { class: 'h5 mt-3 mb-2', text: 'Interactive App & Job Training Modules' }) : null,
         ...mods.map(m => el('details', { class: 'card card-body mb-2', ...(q ? { open: true } : {}) },
           el('summary', { class: 'fw-bold', text: `${m.title} (${m.minutes} min · Day ${m.day})` }),
-          el('div', { class: 'mt-2' }, m.lessons.map(l => el('div', { class: 'mb-3' }, el('h4', { class: 'h6 mb-1', text: l.h }), el('p', { class: 'small pre-wrap mb-0', text: l.p }))))),
+          el('div', { class: 'mt-2' }, m.lessons.map(l => el('div', { class: 'mb-3' }, el('h4', { class: 'h6 mb-1', text: l.h }), el('p', { class: 'small pre-wrap mb-0', text: l.p })))))),
         (!sops.length && !mods.length) ? empty('No guide sections match your search.') : null);
     };
     search.ctl.addEventListener('input', draw);
