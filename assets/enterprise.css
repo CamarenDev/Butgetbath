@@ -551,3 +551,5 @@ body.portal-app-mode [data-estimator-page]{max-width:100%!important;margin:0}
 .est-pill-accepted{background:#dcfce7;color:#15803d}
 .est-pill-declined{background:#fee2e2;color:#b91c1c}
 .badge{padding:.34em .62em;font-weight:650}
+.showcase-body{background:#f1f5f9;min-height:100vh}
+.showcase-body .portal-top{background:#fff}

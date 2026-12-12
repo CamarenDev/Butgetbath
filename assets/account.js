@@ -209,15 +209,183 @@
         ...entries.map(e => el('div', { class: 'border-top py-2' }, el('div', { class: 'text-muted small', text: `${e.kind} \u00b7 ${new Date(e.createdAt).toLocaleDateString()}` }), e.subject ? el('strong', { text: e.subject }) : '', el('div', { class: 'pre-wrap', text: e.body }))));
     }).catch(() => {});
 
-    const refBox = el('div', { class: 'dash-panel ref-card mt-4' }, el('p', { class: 'text-muted small mb-0', text: 'Loading your referral code…' }));
+    const refBox = el('div', { class: 'dash-panel ref-card mt-4' }, el('p', { class: 'text-muted small mb-0', text: 'Loading your social & referral studio…' }));
     api('/api/account/referral').then(r => {
+      const showcaseUrl = r.showcaseUrl || r.shareUrl;
+      const first = user.name.split(' ')[0] || 'My';
+      const photos = Array.isArray(r.photos) ? r.photos : [];
+      const afterDefault = (photos.find(p => p.phase === 'after' || p.phase === 'finish') || photos[0] || null)?.id || '';
+      const beforeDefault = (photos.find(p => p.phase === 'before') || null)?.id || '';
+
+      const presets = {
+        nextdoor: `We just finished our bathroom remodel with Budget Bath Solutions! Clean crew, clear written scope, and zero surprises. Neighbors can claim $150 off their project using my showcase link: ${showcaseUrl} #HomeImprovement #BathroomRemodel`,
+        instagram: `Before & After bathroom glow-up! Huge thanks to @BudgetBathSolutions for transforming our bathroom. Thinking of upgrading yours? Get $150 off with my code ${r.code}: ${showcaseUrl} #BathroomRemodel #WalkInShower #TileWork #IllinoisHomes`,
+        short: `Love our new bathroom by Budget Bath Solutions! Save $150 on your remodel or repair here: ${showcaseUrl}`
+      };
+
+      const headlineInput = el('input', { class: 'form-control', maxlength: '120', value: `${first}'s Bathroom Transformation`, 'aria-label': 'Showcase headline' });
+      const captionBox = el('textarea', { class: 'form-control', rows: '3', maxlength: '1500', 'aria-label': 'Social post caption' });
+      captionBox.value = presets.nextdoor;
+      const presetSel = el('select', { class: 'form-select form-select-sm w-auto', 'aria-label': 'Choose post style' },
+        el('option', { value: 'nextdoor', text: 'Style: Nextdoor Neighbor Rec' }),
+        el('option', { value: 'instagram', text: 'Style: Instagram / Facebook Reveal' }),
+        el('option', { value: 'short', text: 'Style: Quick Share' }));
+      presetSel.addEventListener('change', () => { captionBox.value = presets[presetSel.value] || presets.nextdoor; });
+
+      const afterSel = el('select', { class: 'form-select form-select-sm', 'aria-label': 'Finished bathroom photo' },
+        el('option', { value: '', text: photos.length ? 'Default brand showcase image' : 'Showcase concept visual (default)' }),
+        ...photos.map(p => {
+          const opt = el('option', { value: p.id, text: `${p.phase}: ${p.caption || p.jobTitle || p.id.slice(0, 6)}` });
+          if (p.id === afterDefault) opt.selected = true;
+          return opt;
+        }));
+      const beforeSel = el('select', { class: 'form-select form-select-sm', 'aria-label': 'Optional before photo' },
+        el('option', { value: '', text: 'None (After photo only)' }),
+        ...photos.map(p => {
+          const opt = el('option', { value: p.id, text: `${p.phase}: ${p.caption || p.jobTitle || p.id.slice(0, 6)}` });
+          if (p.id === beforeDefault && p.id !== afterDefault) opt.selected = true;
+          return opt;
+        }));
+      const optinCheck = el('input', { class: 'form-check-input', type: 'checkbox', id: 'soc-optin', checked: '' });
+      const shareCountEl = el('div', { class: 'fw-bold', text: String(r.socialShares?.totalPosts || 0) });
+      const statusMsg = el('div', { class: 'small mt-2', role: 'status', 'aria-live': 'polite' });
+
+      const recordShare = async (platform, label) => {
+        try {
+          const res = await postJson('/api/account/social-share', {
+            platform,
+            headline: headlineInput.value,
+            caption: captionBox.value,
+            photoId: afterSel.value,
+            beforePhotoId: beforeSel.value,
+            publicOptin: optinCheck.checked
+          });
+          shareCountEl.textContent = String(res.socialShares?.totalPosts || Number(shareCountEl.textContent) + 1);
+          statusMsg.className = 'small mt-2 text-success fw-semibold';
+          statusMsg.textContent = label || 'Share tracked & showcase page updated!';
+        } catch (err) {
+          statusMsg.className = 'small mt-2 text-danger';
+          statusMsg.textContent = err.message;
+        }
+      };
+
+      const loadImg = src => new Promise((resolve, reject) => {
+        const im = new Image();
+        im.onload = () => resolve(im);
+        im.onerror = reject;
+        im.src = src;
+      });
+
+      const downloadCardBtn = el('button', { class: 'btn btn-sm btn-primary', type: 'button', text: 'Download Instagram/TikTok Photo Card' });
+      downloadCardBtn.addEventListener('click', async () => {
+        downloadCardBtn.disabled = true;
+        statusMsg.className = 'small mt-2 text-muted';
+        statusMsg.textContent = 'Generating branded 1080×1080 social card…';
+        try {
+          const cv = document.createElement('canvas');
+          cv.width = 1080; cv.height = 1080;
+          const ctx = cv.getContext('2d');
+          ctx.fillStyle = '#0a1f44';
+          ctx.fillRect(0, 0, 1080, 1080);
+          ctx.fillStyle = '#ffffff';
+          ctx.font = 'bold 42px Inter, system-ui, sans-serif';
+          ctx.fillText('BUDGET BATH SOLUTIONS', 60, 88);
+          ctx.fillStyle = '#7dd3fc';
+          ctx.font = '600 26px Inter, system-ui, sans-serif';
+          ctx.fillText((headlineInput.value || 'New Bathroom Reveal').slice(0, 48), 60, 134);
+
+          const drawFit = (im, x, y, w, h, tag) => {
+            const scale = Math.max(w / im.width, h / im.height);
+            const dw = im.width * scale, dh = im.height * scale;
+            ctx.save();
+            ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip();
+            ctx.drawImage(im, x + (w - dw) / 2, y + (h - dh) / 2, dw, dh);
+            ctx.restore();
+            if (tag) {
+              ctx.fillStyle = tag === 'BEFORE' ? 'rgba(124,45,18,0.88)' : 'rgba(29,78,216,0.92)';
+              ctx.fillRect(x + 18, y + 18, 138, 42);
+              ctx.fillStyle = '#ffffff';
+              ctx.font = 'bold 20px Inter, system-ui, sans-serif';
+              ctx.fillText(tag, x + 36, y + 46);
+            }
+          };
+
+          const afterSrc = afterSel.value ? `/api/job-media/${afterSel.value}` : '/gallery/tier-1-01.webp';
+          const beforeSrc = beforeSel.value ? `/api/job-media/${beforeSel.value}` : (!afterSel.value ? '/gallery/before-01.webp' : '');
+          const afterImg = await loadImg(afterSrc);
+          if (beforeSrc) {
+            const beforeImg = await loadImg(beforeSrc).catch(() => null);
+            if (beforeImg) {
+              drawFit(beforeImg, 60, 175, 468, 690, 'BEFORE');
+              drawFit(afterImg, 552, 175, 468, 690, 'AFTER');
+            } else {
+              drawFit(afterImg, 60, 175, 960, 690, 'AFTER');
+            }
+          } else {
+            drawFit(afterImg, 60, 175, 960, 690, '');
+          }
+
+          ctx.fillStyle = '#17356d';
+          ctx.fillRect(60, 895, 960, 128);
+          ctx.fillStyle = '#ffffff';
+          ctx.font = 'bold 34px Inter, system-ui, sans-serif';
+          ctx.fillText(`Ask me for $150 Off · Use Code: ${r.code}`, 92, 952);
+          ctx.fillStyle = '#bfdbfe';
+          ctx.font = '500 24px Inter, system-ui, sans-serif';
+          ctx.fillText(showcaseUrl.replace(/^https?:\/\//, ''), 92, 996);
+
+          const link = document.createElement('a');
+          link.download = `budget-bath-reveal-${r.code.toLowerCase()}.png`;
+          link.href = cv.toDataURL('image/png');
+          link.click();
+          await recordShare('download_card', 'Downloaded 1080×1080 PNG card — ready to upload to Instagram, TikTok or Facebook!');
+        } catch {
+          statusMsg.className = 'small mt-2 text-danger';
+          statusMsg.textContent = 'Could not render image card in this browser. Copy your showcase link below instead.';
+        } finally {
+          downloadCardBtn.disabled = false;
+        }
+      });
+
+      const nativeBtn = navigator.share ? el('button', { class: 'btn btn-sm btn-brass', type: 'button', text: 'Share via Phone / Apps' }) : '';
+      if (nativeBtn) nativeBtn.addEventListener('click', async () => {
+        try {
+          await navigator.share({ title: headlineInput.value || 'My New Bathroom', text: captionBox.value, url: showcaseUrl });
+          await recordShare('native', 'Thanks for sharing your bathroom! Visits & referrals are tracked automatically.');
+        } catch { /* user cancelled share sheet */ }
+      });
+
+      const copyPostBtn = el('button', { class: 'btn btn-sm btn-outline-dark', type: 'button', text: 'Copy Post + Link' });
+      copyPostBtn.addEventListener('click', async () => {
+        try { await navigator.clipboard.writeText(`${captionBox.value}\n${showcaseUrl}`); } catch { /* ignore */ }
+        await recordShare('copy', 'Post caption & showcase link copied to clipboard!');
+      });
+
+      const fbLink = el('a', { class: 'btn btn-sm btn-outline-primary', href: `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(showcaseUrl)}&quote=${encodeURIComponent(captionBox.value)}`, target: '_blank', rel: 'noopener noreferrer', text: 'Facebook' });
+      fbLink.addEventListener('click', () => { void recordShare('facebook', 'Opened Facebook share dialog — every click on your post tracks back to you!'); });
+
+      const ndLink = el('a', { class: 'btn btn-sm btn-outline-success', href: 'https://nextdoor.com/', target: '_blank', rel: 'noopener noreferrer', text: 'Nextdoor (Copies Post)' });
+      ndLink.addEventListener('click', async () => {
+        try { await navigator.clipboard.writeText(captionBox.value); } catch { /* ignore */ }
+        await recordShare('nextdoor', 'Caption copied & Nextdoor opened — paste into your neighborhood feed!');
+      });
+
+      const xLink = el('a', { class: 'btn btn-sm btn-outline-dark', href: `https://twitter.com/intent/tweet?text=${encodeURIComponent(captionBox.value)}`, target: '_blank', rel: 'noopener noreferrer', text: 'Post on X' });
+      xLink.addEventListener('click', () => { void recordShare('x', 'Opened X post composer!'); });
+
+      const pinLink = el('a', { class: 'btn btn-sm btn-outline-danger', href: `https://www.pinterest.com/pin/create/button/?url=${encodeURIComponent(showcaseUrl)}&description=${encodeURIComponent(captionBox.value)}`, target: '_blank', rel: 'noopener noreferrer', text: 'Pinterest' });
+      pinLink.addEventListener('click', () => { void recordShare('pinterest', 'Opened Pinterest pin composer!'); });
+
+      const publishBtn = el('button', { class: 'btn btn-sm btn-outline-primary', type: 'button', text: 'Save Showcase Page' });
+      publishBtn.addEventListener('click', () => recordShare('showcase_publish', 'Your public transformation link is live & updated!'));
+
       const friendName = el('input', { class: 'form-control', placeholder: 'Friend or neighbor name', maxlength: '120', 'aria-label': 'Friend name' });
       const friendEmail = el('input', { class: 'form-control', type: 'email', placeholder: 'Friend email address', maxlength: '200', 'aria-label': 'Friend email' });
       const inviteBtn = el('button', { class: 'btn btn-brass', type: 'button', text: 'Send $150 invite' });
       const copyBtn = el('button', { class: 'btn btn-outline-primary btn-sm', type: 'button', text: 'Copy share link' });
       const inviteNote = el('div', { class: 'small mt-2', role: 'status', 'aria-live': 'polite' });
       copyBtn.addEventListener('click', async () => {
-        try { await navigator.clipboard.writeText(r.shareUrl); copyBtn.textContent = 'Copied!'; setTimeout(() => { copyBtn.textContent = 'Copy share link'; }, 2000); } catch { inviteNote.textContent = r.shareUrl; }
+        try { await navigator.clipboard.writeText(showcaseUrl); copyBtn.textContent = 'Copied!'; setTimeout(() => { copyBtn.textContent = 'Copy share link'; }, 2000); } catch { inviteNote.textContent = showcaseUrl; }
       });
       inviteBtn.addEventListener('click', async () => {
         inviteBtn.disabled = true;
@@ -234,13 +402,31 @@
         } finally { inviteBtn.disabled = false; }
       });
       refBox.replaceChildren(
-        el('div', { class: 'dash-panel-head' }, el('h2', { class: 'h5 mb-0', text: 'Refer a neighbor & earn $150' }), el('span', { class: 'ref-code-pill', text: `Code: ${r.code}` })),
-        el('p', { class: 'small text-muted mb-2', text: 'Give friends $150 toward any bathroom remodel, walk-in shower, or repair — and earn a $150 reward when their project books!' }),
-        el('div', { class: 'd-flex flex-wrap align-items-center gap-2 mb-3' }, el('code', { class: 'bg-light border rounded px-2 py-1 small text-break', text: r.shareUrl }), copyBtn),
+        el('div', { class: 'dash-panel-head' }, el('h2', { class: 'h5 mb-0', text: 'Share your new bathroom & earn $150' }), el('span', { class: 'ref-code-pill', text: `Code: ${r.code}` })),
+        el('p', { class: 'small text-muted mb-2', text: 'Post your transformation on social media or send directly to a neighbor. Anyone booking through your showcase link gets $150 off — and you earn $150 when their project books!' }),
+        el('div', { class: 'd-flex flex-wrap align-items-center gap-2 mb-3' },
+          el('code', { class: 'bg-light border rounded px-2 py-1 small text-break', text: showcaseUrl }),
+          copyBtn,
+          el('a', { class: 'btn btn-outline-dark btn-sm', href: showcaseUrl, target: '_blank', rel: 'noopener', text: 'Preview Showcase' })),
         el('div', { class: 'row g-2 mb-3' },
-          el('div', { class: 'col-4' }, el('div', { class: 'border rounded p-2 text-center bg-light' }, el('div', { class: 'fw-bold', text: String(r.clicks) }), el('div', { class: 'small text-muted', text: 'Link clicks' }))),
-          el('div', { class: 'col-4' }, el('div', { class: 'border rounded p-2 text-center bg-light' }, el('div', { class: 'fw-bold', text: String(r.leadsCount) }), el('div', { class: 'small text-muted', text: 'Friends referred' }))),
-          el('div', { class: 'col-4' }, el('div', { class: 'border rounded p-2 text-center bg-light' }, el('div', { class: 'fw-bold text-success', text: usd(r.rewardCents) }), el('div', { class: 'small text-muted', text: 'Earned rewards' })))),
+          el('div', { class: 'col-3' }, el('div', { class: 'border rounded p-2 text-center bg-light' }, shareCountEl, el('div', { class: 'small text-muted', text: 'Social shares' }))),
+          el('div', { class: 'col-3' }, el('div', { class: 'border rounded p-2 text-center bg-light' }, el('div', { class: 'fw-bold', text: String(r.clicks) }), el('div', { class: 'small text-muted', text: 'Link clicks' }))),
+          el('div', { class: 'col-3' }, el('div', { class: 'border rounded p-2 text-center bg-light' }, el('div', { class: 'fw-bold', text: String(r.leadsCount) }), el('div', { class: 'small text-muted', text: 'Referred' }))),
+          el('div', { class: 'col-3' }, el('div', { class: 'border rounded p-2 text-center bg-light' }, el('div', { class: 'fw-bold text-success', text: usd(r.rewardCents) }), el('div', { class: 'small text-muted', text: 'Rewards' })))),
+        el('div', { class: 'border rounded-3 p-3 bg-light mb-3' },
+          el('div', { class: 'd-flex flex-wrap justify-content-between align-items-center gap-2 mb-2' },
+            el('strong', { class: 'small text-uppercase', text: '1-Click Social Posting Studio' }),
+            presetSel),
+          el('div', { class: 'row g-2 mb-2' },
+            el('div', { class: 'col-md-4' }, el('label', { class: 'form-label small mb-1', text: 'Post headline' }), headlineInput),
+            el('div', { class: 'col-md-4' }, el('label', { class: 'form-label small mb-1', text: 'Finished / After photo' }), afterSel),
+            el('div', { class: 'col-md-4' }, el('label', { class: 'form-label small mb-1', text: 'Before photo (optional)' }), beforeSel)),
+          el('div', { class: 'mb-2' }, captionBox),
+          el('div', { class: 'form-check mb-2' }, optinCheck, el('label', { class: 'form-check-label small', for: 'soc-optin', text: 'Show these photos on my public transformation showcase link' })),
+          el('div', { class: 'd-flex flex-wrap gap-2' },
+            nativeBtn, fbLink, ndLink, xLink, pinLink, copyPostBtn, downloadCardBtn, publishBtn),
+          statusMsg),
+        el('div', { class: 'small fw-semibold mb-2', text: 'Or send a $150 credit directly by email:' }),
         el('div', { class: 'row g-2 align-items-center' },
           el('div', { class: 'col-sm-4' }, friendName),
           el('div', { class: 'col-sm-5' }, friendEmail),

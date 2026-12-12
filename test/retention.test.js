@@ -146,7 +146,27 @@ test('retention & referrals: share links, attribution, quote conversion rewards,
     assert.equal(afterPayout.paidCents, 15000);
     assert.equal(afterPayout.owedCents, 0);
 
-    // 6. Enable lifecycle automations & test manual run (idempotent)
+    // 6. Customer Social Showcase posting, Open Graph landing page, and view tracking
+    const soc = await req('POST', '/api/account/social-share', {
+      platform: 'facebook',
+      headline: "Bob's New Walk-In Shower",
+      caption: 'Super clean installation by Budget Bath Solutions!',
+      publicOptin: true
+    }, bobCookie);
+    assert.equal(soc.res.status, 201);
+    const scRes = await req('GET', `/showcase/${bobRef.code}`);
+    assert.equal(scRes.res.status, 200);
+    assert.match(scRes.text, /property="og:title" content="Bob&#39;s New Walk-In Shower"/);
+    assert.match(scRes.text, /\$150 Project Credit Active/);
+    assert.match(scRes.res.headers.get('set-cookie'), /bbs_ref=/);
+    const adminSocial = (await req('GET', '/api/admin/retention', null, adminCookie)).data;
+    assert.equal(adminSocial.socialShares.totalShares, 1);
+    assert.equal(adminSocial.socialShares.showcaseViews, 1);
+    const tog = await req('POST', `/api/admin/retention/social/${adminSocial.socialShares.recent[0].id}/toggle`, {}, adminCookie);
+    assert.equal(tog.res.status, 200);
+    assert.equal(tog.data.publicOptin, false);
+
+    // 7. Enable lifecycle automations & test manual run (idempotent)
     await req('POST', '/api/admin/retention/automations', { enabled: true }, adminCookie);
     const runRes = await req('POST', '/api/admin/retention/automations/run', {}, adminCookie);
     assert.equal(runRes.res.status, 200);

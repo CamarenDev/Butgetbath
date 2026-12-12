@@ -1358,7 +1358,18 @@
             el('td', {}, el('strong', { text: a.code }), el('div', { class: 'small text-muted', text: a.referrer_name })),
             el('td', {}, el('div', { text: a.referred_name || 'Pending name' }), a.referred_email ? el('div', { class: 'small text-muted', text: a.referred_email }) : null),
             el('td', {}, badge(a.status, a.status === 'converted' || a.status === 'rewarded' ? 'success' : 'info')),
-            el('td', { text: money(a.reward_cents) }))))) : null)
+            el('td', { text: money(a.reward_cents) }))))) : null),
+      panel(`Customer Social Shares & Visibility (${d.socialShares?.totalShares || 0} posts · ${d.socialShares?.showcaseViews || 0} views)`,
+        el('p', { class: 'small text-muted', text: 'Tracks homeowner posts to Facebook, Nextdoor, Instagram, X, Pinterest, phone shares, and PNG reveal card downloads.' }),
+        d.socialShares?.byPlatform?.length ? el('div', { class: 'd-flex flex-wrap gap-2 mb-3' }, d.socialShares.byPlatform.map(p => badge(`${p.platform.replace('_', ' ')}: ${p.n} (${p.views} views)`, 'info'))) : null,
+        d.socialShares?.recent?.length ? tableOf(['Date', 'Customer', 'Platform', 'Post / Highlight', 'Views', 'Showcase', ''], d.socialShares.recent.map(s => el('tr', {},
+          el('td', { class: 'small', text: when(s.createdAt) }),
+          el('td', {}, el('strong', { text: s.customerName }), s.code ? el('div', { class: 'small text-muted', text: s.code }) : null),
+          el('td', {}, badge(s.platform.replace('_', ' '), 'primary')),
+          el('td', { class: 'small', text: (s.headline || s.caption || '').slice(0, 120) }),
+          el('td', { text: String(s.views) }),
+          el('td', {}, badge(s.publicOptin ? 'Public' : 'Hidden', s.publicOptin ? 'success' : 'secondary')),
+          el('td', {}, btn(s.publicOptin ? 'Hide' : 'Show', async () => { await send(`/api/admin/retention/social/${s.id}/toggle`, 'POST', {}); toast('Visibility updated.'); marketing(); }))))) : empty('No customer social shares recorded yet.'))
     );
   };
 
