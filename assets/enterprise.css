@@ -537,6 +537,7 @@ body.portal-app-mode [data-estimator-page]{max-width:100%!important;margin:0}
 .admin-body .tile{border-radius:1rem;border:1px solid #e2e8f0;border-top:3px solid var(--accent);box-shadow:0 1px 3px rgba(15,23,42,.05);padding:1.15rem}
 .admin-body .tile .n{font-size:1.65rem;font-weight:800;letter-spacing:-.02em}
 .admin-body .table-wrap,.table-responsive{border:1px solid var(--line);border-radius:.85rem;background:#fff}
+@media(min-width:992px){.admin-body .admin-view .table{width:100%!important;table-layout:auto}}
 .admin-body .table thead th,.portal-main .table thead th{background:#f8fafc;color:#475569;font-size:.72rem;font-weight:750;letter-spacing:.06em;text-transform:uppercase;padding:.7rem .85rem}
 .admin-body .table tbody td,.portal-main .table tbody td{padding:.65rem .85rem;border-color:#f1f5f9}
 .est-row{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:.75rem;padding:1rem 1.15rem;margin-bottom:.65rem;background:#fff;border:1px solid var(--line);border-radius:1rem;text-decoration:none;color:var(--ink);box-shadow:var(--sh-1);transition:transform .16s ease,border-color .16s ease,box-shadow .16s ease}
